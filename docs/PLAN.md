@@ -120,6 +120,10 @@ CREATE TABLE ops(id INTEGER PRIMARY KEY, batch_id TEXT, seq INTEGER,
 - [x] v0.3：DeskOrganizer（SQLite journal、规则引擎、dry-run、隔离区、撤销、规则导入导出）——`organizer/` 模块 22 个单测 + 前端页面
   - 实现落点：`organizer/{categories,rules,planner,journal,executor,mod}.rs`；隐藏到托盘后采样降频 5 倍
   - 与设计差异：内置规则在规划时按“展开后的实际动作”执行（如 rename 后 move 合并为最终目标路径），journal 只记录真实文件系统操作
-- [ ] v0.2：RGL 拖拽布局持久化、迷你悬浮窗、温度/GPU 卡片
-- [ ] v0.4：FileTools（任务队列、图片转换、ZIP、批量重命名）
+- [x] v0.4：文件瘦身 FileTools（压缩到指定大小、图片/音视频转换、ZIP 压缩解压分卷、批量重命名）
+  - 实现落点：`files/{size,image,archive,rename,mod}.rs`；命令 `files_*`；前端 `modules/files/FilesPage.tsx`
+  - 定位调整：README 改为“文件瘦身主推”，压缩到指定大小为门面功能；音视频走系统 ffmpeg（`FFMPEG_PATH`/PATH），不捆绑分发
+  - 说明：图片 WebP 输出为无损（image crate 无有损 WebP 编码）；ZIP 超目标大小采用分卷而非强行重压
+- [ ] v0.5：空间清理（大文件排行、目录占用、重复文件查找）+ RGL 拖拽布局持久化
+- [ ] v0.6+：迷你悬浮窗、温度/GPU 卡片、主题、i18n、自动更新
 - [ ] v0.5+：规则包、重复文件、大文件分析、组件下载器、音视频、i18n、自动更新

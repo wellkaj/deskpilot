@@ -4,6 +4,7 @@
 //! Tauri runtime and reused by a future CLI.
 
 pub mod collector;
+pub mod files;
 pub mod organizer;
 pub mod process;
 

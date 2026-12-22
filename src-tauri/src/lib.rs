@@ -1,4 +1,8 @@
 use deskpilot_core::collector::{Collector, MetricsSnapshot, SystemInfo};
+use deskpilot_core::files::{
+    self, ImageOptions, ImageResult, RenameOptions, RenamePreview, RenameResult, VideoOptions,
+    VideoResult, ZipCompressOptions, ZipExtractResult, ZipResult,
+};
 use deskpilot_core::organizer::{
     self, BatchResult, BatchSummary, CATEGORIES, CategoryDef, Journal, OrganizerPlan, Rule,
     ScanFile, UndoResult,
@@ -304,6 +308,168 @@ fn organizer_import_rules(path: String, state: State<'_, AppState>) -> Result<Ve
     Ok(rules)
 }
 
+// ---------------------------------------------------------------------------
+// File tools commands
+// ---------------------------------------------------------------------------
+
+#[derive(serde::Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum FileJobOutcome<T> {
+    Done { result: T },
+    Failed { src: String, error: String },
+}
+
+#[tauri::command]
+async fn files_check_media() -> Result<Option<String>, String> {
+    Ok(files::find_ffmpeg().map(|p| p.to_string_lossy().into_owned()))
+}
+
+#[tauri::command]
+async fn files_process_images(
+    paths: Vec<String>,
+    options: ImageOptions,
+    app: AppHandle,
+) -> Result<Vec<FileJobOutcome<ImageResult>>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut out = Vec::with_capacity(paths.len());
+        let total = paths.len();
+        for (i, p) in paths.iter().enumerate() {
+            let path = PathBuf::from(p);
+            let res = files::image::process_image(&path, &options);
+            let outcome = match res {
+                Ok(r) => FileJobOutcome::Done { result: r },
+                Err(e) => FileJobOutcome::Failed {
+                    src: p.clone(),
+                    error: e.to_string(),
+                },
+            };
+            let _ = app.emit(
+                "files:progress",
+                serde_json::json!({ "kind": "image", "index": i + 1, "total": total, "src": p }),
+            );
+            out.push(outcome);
+        }
+        out
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn files_process_videos(
+    paths: Vec<String>,
+    options: VideoOptions,
+    app: AppHandle,
+) -> Result<Vec<FileJobOutcome<VideoResult>>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut out = Vec::with_capacity(paths.len());
+        let total = paths.len();
+        for (i, p) in paths.iter().enumerate() {
+            let path = PathBuf::from(p);
+            let outcome = match files::process_video(&path, &options) {
+                Ok(r) => FileJobOutcome::Done { result: r },
+                Err(e) => FileJobOutcome::Failed {
+                    src: p.clone(),
+                    error: e.to_string(),
+                },
+            };
+            let _ = app.emit(
+                "files:progress",
+                serde_json::json!({ "kind": "video", "index": i + 1, "total": total, "src": p }),
+            );
+            out.push(outcome);
+        }
+        out
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn files_zip_compress(
+    paths: Vec<String>,
+    options: ZipCompressOptions,
+    app: AppHandle,
+) -> Result<Vec<FileJobOutcome<ZipResult>>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut out = Vec::with_capacity(paths.len());
+        let total = paths.len();
+        for (i, p) in paths.iter().enumerate() {
+            let path = PathBuf::from(p);
+            let outcome = match files::archive::zip_compress(&path, &options) {
+                Ok(r) => FileJobOutcome::Done { result: r },
+                Err(e) => FileJobOutcome::Failed {
+                    src: p.clone(),
+                    error: e.to_string(),
+                },
+            };
+            let _ = app.emit(
+                "files:progress",
+                serde_json::json!({ "kind": "zip", "index": i + 1, "total": total, "src": p }),
+            );
+            out.push(outcome);
+        }
+        out
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn files_zip_extract(
+    paths: Vec<String>,
+    dst_dir: String,
+) -> Result<Vec<FileJobOutcome<ZipExtractResult>>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let base = PathBuf::from(&dst_dir);
+        paths
+            .iter()
+            .map(|p| {
+                let src = PathBuf::from(p);
+                let name = src
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "extracted".into());
+                let target = base.join(name);
+                match files::archive::zip_extract(&src, &target) {
+                    Ok(r) => FileJobOutcome::Done { result: r },
+                    Err(e) => FileJobOutcome::Failed {
+                        src: p.clone(),
+                        error: e.to_string(),
+                    },
+                }
+            })
+            .collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn files_rename_preview(
+    paths: Vec<String>,
+    options: RenameOptions,
+) -> Result<RenamePreview, String> {
+    let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    files::rename::rename_preview(&paths, &options).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn files_rename_execute(
+    paths: Vec<String>,
+    options: RenameOptions,
+    state: State<'_, AppState>,
+) -> Result<RenameResult, String> {
+    let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    let db = state.organizer.paths.journal_db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let journal = Journal::open(&db).map_err(|e| e.to_string())?;
+        files::rename::rename_execute(&paths, &options, &journal).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 fn show_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.show();
@@ -461,6 +627,13 @@ pub fn run() {
             organizer_undo,
             organizer_export_rules,
             organizer_import_rules,
+            files_check_media,
+            files_process_images,
+            files_process_videos,
+            files_zip_compress,
+            files_zip_extract,
+            files_rename_preview,
+            files_rename_execute,
         ])
         .run(tauri::generate_context!())
         .expect("error while running DeskPilot");

@@ -11,12 +11,12 @@
 
 ## 特性
 
-- **轻量**：Tauri 2 架构，安装包小、内存占用低
-- **隐私**：完全本地离线运行，零遥测、零上传
+- **文件瘦身（主推）**：把图片/视频**压缩到指定大小**（如"≤ 200KB"），批量转换 PNG/JPG/WebP/MP4/WebM/MP3/GIF，ZIP 压缩解压（支持目标大小分卷），批量重命名（模板/正则 + 预览 + 撤销）
+- **桌面整理**：规则引擎一键整理桌面（内置 12 类分类），dry-run 预览 + 隔离区 + SQLite 日志 + 一键撤销
+- **隐私**：完全本地离线运行，零遥测、零上传；图片压缩内置，音视频调用本机 ffmpeg
+- **轻量**：Tauri 2 架构，安装包约 2.5MB、内存占用低
 - **仪表盘**：CPU / 内存 / 磁盘 / 网络实时监控，历史曲线，托盘常驻
 - **进程管理**：虚拟滚动长列表、搜索/排序/分组、受保护进程拦截、温和关闭（先让程序提示保存）与强制结束、CSV 快照导出
-- **桌面整理**（v0.3 规划）：规则引擎一键整理桌面，dry-run 预览 + 隔离区 + 一键撤销
-- **文件工具**（v0.4 规划）：批量图片转换、压缩解压、批量重命名、任务队列
 
 ## 截图
 
@@ -44,10 +44,10 @@ npm run tauri build      # 构建 NSIS 安装包
 | 版本 | 内容 |
 |---|---|
 | v0.1 | 仪表盘 + 进程管理 + 托盘/自启/设置 |
-| v0.2 | 拖拽布局、迷你悬浮窗 |
-| v0.3 | 桌面整理 v1（规则引擎、预览、隔离区、撤销） |
-| v0.4 | 文件工具 v1（队列、图片转换、ZIP、批量重命名） |
-| v0.5+ | 规则包、重复文件、组件下载器、音视频、主题与 i18n |
+| v0.3 | 桌面整理（规则引擎、dry-run 预览、隔离区、日志、撤销） |
+| v0.4 | 文件瘦身（压缩到指定大小、图片/音视频转换、ZIP、批量重命名） |
+| v0.5 | 空间清理（大文件、重复文件）、仪表盘拖拽布局 |
+| v0.6+ | 迷你悬浮窗、主题与 i18n、自动更新 |
 
 完整路线图见 [docs/OUTLINE.md](docs/OUTLINE.md)。
 
@@ -61,9 +61,9 @@ npm run tauri build      # 构建 NSIS 安装包
 
 DeskPilot is a local-first Windows desktop toolbox built with Tauri 2, React and Rust. It bundles a live system dashboard, a safe process manager, a rule-based desktop organizer and file conversion/archive tools — all offline, with no telemetry.
 
-**Current (v0.1)**: Dashboard (CPU/memory/disk/network), Process Manager (virtualized list, search/sort/group, protected-process guard, graceful WM_CLOSE then terminate, CSV export), tray + close-to-tray, autostart, settings.
+**Current (v0.4)**: File Slimmer — compress images/videos to a target size (e.g. "≤ 200KB") with batch conversion to PNG/JPG/WebP/MP4/WebM/MP3/GIF, ZIP compress/extract (auto-split to target size), batch rename (template/regex, preview + undo); DeskOrganizer — rule-based desktop organizer with dry-run preview, quarantine, SQLite journal and one-click undo; Dashboard and Process Manager with safe termination.
 
-**Roadmap**: drag-and-drop dashboard layouts (v0.2), DeskOrganizer with dry-run preview / quarantine / undo (v0.3), file tools with task queue (v0.4), and more. See [docs/OUTLINE.md](docs/OUTLINE.md).
+**Roadmap**: disk space cleanup (large/duplicate files), drag-and-drop dashboard layouts, mini widget, themes & i18n, auto-update. See [docs/OUTLINE.md](docs/OUTLINE.md).
 
 ### Build from source
 

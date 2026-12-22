@@ -22,3 +22,6 @@ src-tauri/gen
 .DS_Store
 *.suo
 *.sw?
+
+# local test sandboxes
+.sandbox-desktop

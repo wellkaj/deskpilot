@@ -73,9 +73,15 @@ fn full_organize_and_undo_flow() {
     assert_eq!(undo.restored, 4);
     assert!(undo.skipped.is_empty());
     for name in ["holiday.jpg", "contract.docx", "app.zip", "notes.md"] {
-        assert!(desktop.join(name).exists(), "{name} should be back on the desktop");
+        assert!(
+            desktop.join(name).exists(),
+            "{name} should be back on the desktop"
+        );
     }
-    assert!(!desktop.join("图片").exists() || fs::read_dir(desktop.join("图片")).unwrap().next().is_none());
+    assert!(
+        !desktop.join("图片").exists()
+            || fs::read_dir(desktop.join("图片")).unwrap().next().is_none()
+    );
 
     // 7. Batch is marked undone and no longer undoable.
     let batches = journal.list_batches(10).unwrap();
@@ -110,11 +116,16 @@ fn custom_rule_rename_then_move_is_one_reversible_step() {
     let plan = planner::plan(&desktop, &[rule], &trash).unwrap();
     assert_eq!(plan.rows.len(), 1);
     let row = &plan.rows[0];
-    assert!(row.dst.replace('\\', "/").ends_with("整理/文档/note_md 重命名.md") || row.dst.contains("note_"));
+    assert!(
+        row.dst
+            .replace('\\', "/")
+            .ends_with("整理/文档/note_md 重命名.md")
+            || row.dst.contains("note_")
+    );
 
     let result = executor::execute(&plan, &journal, &trash).unwrap();
     assert_eq!(result.succeeded, 1);
-    assert!(desktop.join("notes.md").exists() == false);
+    assert!(!desktop.join("notes.md").exists());
     let moved = PathBuf::from(&result.ops[0].dst);
     assert!(moved.exists());
 

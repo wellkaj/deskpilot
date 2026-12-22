@@ -4,7 +4,7 @@ import { Toaster } from "./components/Toaster";
 import { DashboardPage } from "./modules/dashboard/DashboardPage";
 import { ProcessPage } from "./modules/process/ProcessPage";
 import { OrganizerPage } from "./modules/deskorganizer/OrganizerPage";
-import { FilesPage } from "./modules/placeholders";
+import { FilesPage } from "./modules/files/FilesPage";
 import { SettingsPage } from "./modules/settings/SettingsPage";
 import { commands } from "./lib/ipc";
 import { startMetricsListener, stopMetricsListener, useApp } from "./stores/app";

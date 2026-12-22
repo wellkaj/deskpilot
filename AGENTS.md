@@ -66,6 +66,16 @@ Rust 工具链位于 `~/.cargo/bin`（rustup stable + MSVC Build Tools + Windows
 - 测试辅助：环境变量 `DESKPILOT_DESKTOP` 可把“桌面”指向沙箱目录（开发/验收用），未设置时用 `%USERPROFILE%\Desktop`
 - 关键不变量已由单测覆盖：dry-run 不动文件、规划与执行一致性、冲突改名、`..`/盘符根/系统目录拒绝、先 journal 后动文件、崩溃未完成批次可回滚、隔离区可恢复、撤销跳过被改文件、撤销不覆盖新建同名文件
 
+## 文件瘦身模块（v0.4 已实现）
+
+- 代码：`src-tauri/crates/deskpilot-core/src/files/`（`size / image / archive / rename / mod`）
+- `image.rs`：批量图片转换 + **压缩到指定大小**（JPEG 质量二分 → 仍超则分辨率二分缩小；PNG/WebP 无损直接缩分辨率；输出不覆盖已有文件，自动 `name (2)`）
+- `archive.rs`：ZIP 压缩（0-9 级别）/ 解压（Zip-Slip 校验：拒绝 `..`、绝对路径、盘符）；目标大小超出时自动拆分为分卷 `*.partNNN`
+- `rename.rs`：模板 / 正则批量重命名，preview 不动文件，execute 写入共享 organizer journal（可在「桌面整理 → 历史记录」撤销）
+- `mod.rs`：音视频处理（调用系统 `ffmpeg`/`ffprobe`，`FFMPEG_PATH` 或 PATH 查找，Windows 加 `CREATE_NO_WINDOW`；MP4/WebM/MP3/GIF；有目标大小时 ABR 计算码率并验证、超限重试）
+- 命令：`files_check_media / files_process_images / files_process_videos / files_zip_compress / files_zip_extract / files_rename_preview / files_rename_execute`，进度事件 `files:progress`
+- 前端：`src/modules/files/FilesPage.tsx`（拖拽/选择文件、压缩面板、ZIP 面板、重命名面板 + 合法预览、任务记录列表）
+
 ## 当前进度（2026-12-22）
 
 - [x] 仓库初始化：MIT LICENSE、.gitignore、Tauri 2 + React 19 + Tailwind v4 脚手架、Rust workspace
@@ -73,7 +83,7 @@ Rust 工具链位于 `~/.cargo/bin`（rustup stable + MSVC Build Tools + Windows
 - [x] Tauri 宿主：单实例、托盘（显示/隐藏/退出）、关闭到托盘、自启、通知、窗口状态、`metrics:tick` 推送、全部 commands
 - [x] 前端：仪表盘（CPU/内存/网络曲线 + 磁盘/系统信息/时钟卡片）、进程管理页（虚拟列表、搜索、排序、分组、安全结束确认框、CSV 导出）、设置页（采样间隔/自启/通知测试）、占位页
 - [x] 桌面整理 v0.3：扫描分类、规则引擎（JSON + 可视化编辑）、dry-run、journal/隔离区/撤销、规则导入导出（28 个 core 测试通过）
-- [ ] 文件工具（v0.4）：任务队列、图片转换、ZIP、批量重命名
+- [x] 文件瘦身 v0.4：压缩到指定大小（图片质量/分辨率二分、视频 ABR）、音视频格式转换、ZIP 压缩/解压/分卷、批量重命名（可撤销）
 - [ ] 仪表盘拖拽布局（react-grid-layout v3 API：`useContainerWidth` + `GridLayout`，见 docs/PLAN.md）
 - [ ] 迷你悬浮窗、多 profile、主题、i18n
 - [ ] GitHub Actions CI、自动更新（updater + 签名）、规则包导入导出

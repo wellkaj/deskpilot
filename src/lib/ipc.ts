@@ -264,3 +264,145 @@ export const organizer = {
   importRules: (path: string) =>
     invoke<Rule[]>("organizer_import_rules", { path }),
 };
+
+// ---------------------------------------------------------------------------
+// File tools
+// ---------------------------------------------------------------------------
+
+export type ImageOutput = "jpeg" | "png" | "webp" | "auto";
+
+export type ImageOptions = {
+  format: ImageOutput;
+  quality: number;
+  target_bytes: string | number | null;
+  max_width: number | null;
+  max_height: number | null;
+  output_dir: string | null;
+  suffix: string | null;
+};
+
+export type ImageResult = {
+  src: string;
+  dst: string;
+  src_bytes: number;
+  dst_bytes: number;
+  width: number;
+  height: number;
+  quality: number;
+  lossless: boolean;
+  note: string | null;
+};
+
+export type VideoOptions = {
+  target_bytes: string | number | null;
+  format: string;
+  max_width: number | null;
+  output_dir: string | null;
+  suffix: string | null;
+};
+
+export type VideoResult = {
+  src: string;
+  dst: string;
+  src_bytes: number;
+  dst_bytes: number;
+  target_bytes: number | null;
+  note: string | null;
+};
+
+export type ZipCompressOptions = {
+  level: number;
+  target_bytes: string | number | null;
+  output_dir: string | null;
+};
+
+export type ZipResult = {
+  src: string;
+  dst: string;
+  src_bytes: number;
+  dst_bytes: number;
+  entries: number;
+  volumes: string[];
+  note: string | null;
+};
+
+export type ZipExtractResult = {
+  src: string;
+  dst_dir: string;
+  files: number;
+  bytes: number;
+};
+
+export type RenameMode = "template" | "regex";
+
+export type RenameOptions = {
+  mode: RenameMode;
+  template: string | null;
+  pattern: string | null;
+  replacement: string | null;
+  start_index: number | null;
+  pad: number | null;
+  dry_run: boolean;
+};
+
+export type RenameRow = {
+  src: string;
+  dst: string;
+  conflict: boolean;
+  skip_reason: string | null;
+};
+
+export type RenamePreview = {
+  rows: RenameRow[];
+  changed: number;
+  skipped: number;
+};
+
+export type RenameResult = {
+  batch_id: string;
+  renamed: number;
+  failed: number;
+  skipped: number;
+  rows: RenameRow[];
+};
+
+export type FileJobOutcome<T> =
+  | { status: "done"; result: T }
+  | { status: "failed"; src: string; error: string };
+
+export const files = {
+  checkMedia: () => invoke<string | null>("files_check_media"),
+  processImages: (paths: string[], options: ImageOptions) =>
+    invoke<FileJobOutcome<ImageResult>[]>("files_process_images", {
+      paths,
+      options: { ...options, target_bytes: options.target_bytes || null },
+    }),
+  processVideos: (paths: string[], options: VideoOptions) =>
+    invoke<FileJobOutcome<VideoResult>[]>("files_process_videos", {
+      paths,
+      options: { ...options, target_bytes: options.target_bytes || null },
+    }),
+  zipCompress: (paths: string[], options: ZipCompressOptions) =>
+    invoke<FileJobOutcome<ZipResult>[]>("files_zip_compress", {
+      paths,
+      options: { ...options, target_bytes: options.target_bytes || null },
+    }),
+  zipExtract: (paths: string[], dstDir: string) =>
+    invoke<FileJobOutcome<ZipExtractResult>[]>("files_zip_extract", {
+      paths,
+      dstDir,
+    }),
+  renamePreview: (paths: string[], options: RenameOptions) =>
+    invoke<RenamePreview>("files_rename_preview", { paths, options }),
+  renameExecute: (paths: string[], options: RenameOptions) =>
+    invoke<RenameResult>("files_rename_execute", {
+      paths,
+      options: { ...options, dry_run: false },
+    }),
+};
+
+export function onFilesProgress(
+  cb: (p: { kind: string; index: number; total: number; src: string }) => void,
+): Promise<UnlistenFn> {
+  return listen("files:progress", (e) => cb(e.payload as never));
+}
