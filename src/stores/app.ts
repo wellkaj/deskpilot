@@ -24,6 +24,8 @@ type AppState = {
 
   sysInfo: SystemInfo | null;
   metrics: MetricsSnapshot | null;
+  /** Timestamps (unix ms) matching the history arrays, newest last. */
+  historyTs: number[];
   /** CPU total % history, newest last. */
   cpuHistory: number[];
   /** Used memory % history, newest last. */
@@ -60,6 +62,7 @@ export const useApp = create<AppState>((set, get) => ({
 
   sysInfo: null,
   metrics: null,
+  historyTs: [],
   cpuHistory: [],
   memHistory: [],
   rxHistory: [],
@@ -110,6 +113,7 @@ export async function startMetricsListener() {
     const memPct = m.mem.total > 0 ? (m.mem.used / m.mem.total) * 100 : 0;
     useApp.setState({
       metrics: m,
+      historyTs: pushHistory(s.historyTs, m.ts),
       cpuHistory: pushHistory(s.cpuHistory, m.cpu.total),
       memHistory: pushHistory(s.memHistory, memPct),
       rxHistory: pushHistory(s.rxHistory, m.net.rx_rate),

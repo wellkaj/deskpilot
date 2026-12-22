@@ -60,6 +60,7 @@ export function DashboardPage() {
 function CpuCard() {
   const m = useApp((s) => s.metrics);
   const hist = useApp((s) => s.cpuHistory);
+  const ts = useApp((s) => s.historyTs);
   const pct = m?.cpu.total ?? 0;
   return (
     <Card
@@ -76,6 +77,7 @@ function CpuCard() {
       <div className="mt-2">
         <Sparkline
           data={hist}
+          timestamps={ts}
           color={C_CPU}
           maxY={100}
           minMaxY={10}
@@ -83,22 +85,6 @@ function CpuCard() {
           label="CPU 使用率"
         />
       </div>
-      {m && m.cpu.per_core.length > 0 && (
-        <div className="mt-1 flex flex-wrap gap-1">
-          {m.cpu.per_core.map((v, i) => (
-            <div
-              key={i}
-              title={`核心 ${i}: ${v.toFixed(0)}%`}
-              className="h-1.5 w-5 overflow-hidden rounded-sm bg-panel-2"
-            >
-              <div
-                className="h-full bg-accent"
-                style={{ width: `${Math.min(100, Math.max(0, v))}%` }}
-              />
-            </div>
-          ))}
-        </div>
-      )}
     </Card>
   );
 }
@@ -106,6 +92,7 @@ function CpuCard() {
 function MemCard() {
   const m = useApp((s) => s.metrics);
   const hist = useApp((s) => s.memHistory);
+  const ts = useApp((s) => s.historyTs);
   const used = m?.mem.used ?? 0;
   const total = m?.mem.total ?? 0;
   const pct = total ? (used / total) * 100 : 0;
@@ -132,6 +119,7 @@ function MemCard() {
       <div className="mt-2">
         <Sparkline
           data={hist}
+          timestamps={ts}
           color={C_MEM}
           maxY={100}
           minMaxY={10}
@@ -147,6 +135,7 @@ function NetCard() {
   const m = useApp((s) => s.metrics);
   const rx = useApp((s) => s.rxHistory);
   const tx = useApp((s) => s.txHistory);
+  const ts = useApp((s) => s.historyTs);
   const peak = useMemo(
     () => Math.max(1, ...rx.slice(-60), ...tx.slice(-60)),
     [rx, tx],
@@ -164,12 +153,24 @@ function NetCard() {
     >
       <Sparkline
         data={rx}
+        timestamps={ts}
         color={C_RX}
         minMaxY={peak}
         format={(v) => fmtRate(v)}
         label="网络下载速率"
-        height={150}
+        height={160}
       />
+      <div className="mt-2">
+        <Sparkline
+          data={tx}
+          timestamps={ts}
+          color={C_TX}
+          minMaxY={peak}
+          format={(v) => fmtRate(v)}
+          label="网络上传速率"
+          height={120}
+        />
+      </div>
       <div className="mt-1 text-[11px] text-muted">
         累计 ↓ {m ? fmtBytes(m.net.rx_total) : "--"} · ↑{" "}
         {m ? fmtBytes(m.net.tx_total) : "--"}

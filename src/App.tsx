@@ -24,6 +24,7 @@ export default function App() {
         useApp.setState({
           sysInfo: info,
           metrics: first,
+          historyTs: [first.ts],
           cpuHistory: [first.cpu.total],
           memHistory: [
             first.mem.total ? (first.mem.used / first.mem.total) * 100 : 0,
