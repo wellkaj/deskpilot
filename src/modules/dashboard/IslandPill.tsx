@@ -1,9 +1,9 @@
-import { ChevronUp, FolderOpen, Pin, RotateCcw, Sparkles, X } from "lucide-react";
+import { ChevronUp, FolderOpen, RotateCcw, Sparkles, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useApp } from "../../stores/app";
 import { Sparkline } from "../../components/Sparkline";
 import { fmtBytes, fmtPercent, fmtRate } from "../../lib/format";
-import { commands, dashboardFloat, island, islandPill } from "../../lib/ipc";
+import { commands, island, islandPill } from "../../lib/ipc";
 import { C_CPU, C_MEM, C_RX, C_TX } from "./widgets";
 
 const COLLAPSED_W = 340;
@@ -108,16 +108,6 @@ export function IslandPill() {
       await islandPill.dismiss();
     } catch {
       /* ignore */
-    }
-  }
-
-  async function openFloat() {
-    try {
-      await dashboardFloat.open({ width: 620, height: 430 });
-      setExpanded(false);
-      void resize(COLLAPSED_W, COLLAPSED_H);
-    } catch (e) {
-      pushToast("error", String(e));
     }
   }
 
@@ -321,12 +311,6 @@ export function IslandPill() {
           className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-accent px-2 py-1.5 text-[11px] font-medium text-white hover:bg-accent/90"
         >
           <RotateCcw size={12} /> 恢复主窗口
-        </button>
-        <button
-          onClick={() => void openFloat()}
-          className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-white/10 px-2 py-1.5 text-[11px] hover:bg-white/15"
-        >
-          <Pin size={12} /> 悬浮仪表盘
         </button>
         <button
           onClick={() => void openIsland()}

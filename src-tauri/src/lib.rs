@@ -554,69 +554,6 @@ fn cleanup_trash(paths: Vec<String>, state: State<'_, AppState>) -> Result<Trash
 }
 
 // ---------------------------------------------------------------------------
-// Floating (transparent, borderless, desktop-pinned) dashboard window
-// ---------------------------------------------------------------------------
-
-const FLOAT_LABEL: &str = "dashboard-float";
-
-#[tauri::command]
-async fn dashboard_float_open(
-    width: Option<f64>,
-    height: Option<f64>,
-    x: Option<f64>,
-    y: Option<f64>,
-    app: AppHandle,
-) -> Result<(), String> {
-    if let Some(win) = app.get_webview_window(FLOAT_LABEL) {
-        let _ = win.show();
-        let _ = win.set_focus();
-        return Ok(());
-    }
-    let w = width.unwrap_or(620.0).clamp(360.0, 2400.0);
-    let h = height.unwrap_or(420.0).clamp(240.0, 1800.0);
-    let mut builder = tauri::WebviewWindowBuilder::new(
-        &app,
-        FLOAT_LABEL,
-        tauri::WebviewUrl::App("index.html?float=1".into()),
-    )
-    .title("DeskPilot 悬浮仪表盘")
-    .inner_size(w, h)
-    // Small enough for the collapsed "island" capsule (260x44).
-    .min_inner_size(220.0, 40.0)
-    .decorations(false)
-    .transparent(true)
-    .shadow(false)
-    .no_redirection_bitmap(true)
-    .skip_taskbar(true)
-    .always_on_bottom(true)
-    .resizable(true)
-    .visible(false);
-    if let (Some(px), Some(py)) = (x, y) {
-        builder = builder.position(px, py);
-    }
-    let win = builder.build().map_err(|e| e.to_string())?;
-    let _ = win.show();
-    Ok(())
-}
-
-#[tauri::command]
-fn dashboard_float_close(app: AppHandle) {
-    if let Some(win) = app.get_webview_window(FLOAT_LABEL) {
-        let _ = win.close();
-    }
-}
-
-#[tauri::command]
-fn dashboard_float_set_pinned(pinned: bool, app: AppHandle) -> Result<(), String> {
-    if let Some(win) = app.get_webview_window(FLOAT_LABEL) {
-        win.set_always_on_bottom(pinned)
-            .map_err(|e| e.to_string())?;
-        win.set_always_on_top(false).map_err(|e| e.to_string())?;
-    }
-    Ok(())
-}
-
-// ---------------------------------------------------------------------------
 // Desktop island window: transparent, borderless, always-on-top, shows the
 // desktop files grouped by category with vertical paging.
 // ---------------------------------------------------------------------------
@@ -885,11 +822,10 @@ fn show_window(app: &AppHandle) {
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "显示 DeskPilot", true, None::<&str>)?;
     let hide = MenuItem::with_id(app, "hide", "隐藏到托盘", true, None::<&str>)?;
-    let float = MenuItem::with_id(app, "float", "悬浮仪表盘", true, None::<&str>)?;
     let island = MenuItem::with_id(app, "island", "桌面整理悬浮窗", true, None::<&str>)?;
     let pill = MenuItem::with_id(app, "pill", "灵动岛胶囊", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &hide, &float, &island, &pill, &quit])?;
+    let menu = Menu::with_items(app, &[&show, &hide, &island, &pill, &quit])?;
 
     TrayIconBuilder::with_id("deskpilot-tray")
         .icon(app.default_window_icon().cloned().expect("missing icon"))
@@ -902,12 +838,6 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 if let Some(win) = app.get_webview_window("main") {
                     let _ = win.hide();
                 }
-            }
-            "float" => {
-                let handle = app.clone();
-                tauri::async_runtime::spawn(async move {
-                    let _ = dashboard_float_open(None, None, None, None, handle).await;
-                });
             }
             "island" => {
                 let handle = app.clone();
@@ -961,10 +891,9 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(
             tauri_plugin_window_state::Builder::default()
-                .skip_initial_state(FLOAT_LABEL)
                 .skip_initial_state(ISLAND_LABEL)
                 .skip_initial_state(PILL_LABEL)
-                .with_denylist(&[FLOAT_LABEL, ISLAND_LABEL, PILL_LABEL])
+                .with_denylist(&[ISLAND_LABEL, PILL_LABEL])
                 .build(),
         )
         .plugin(tauri_plugin_store::Builder::default().build())
@@ -1076,9 +1005,6 @@ pub fn run() {
             cleanup_find_duplicates,
             cleanup_reveal,
             cleanup_trash,
-            dashboard_float_open,
-            dashboard_float_close,
-            dashboard_float_set_pinned,
             island_open,
             island_close,
             island_set_on_top,

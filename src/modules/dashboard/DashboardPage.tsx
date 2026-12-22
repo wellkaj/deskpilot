@@ -2,7 +2,7 @@ import { GridLayout, useContainerWidth, verticalCompactor } from "react-grid-lay
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
 import { useEffect, useMemo, useRef } from "react";
-import { LayoutDashboard, Pin, RotateCcw } from "lucide-react";
+import { LayoutDashboard, RotateCcw } from "lucide-react";
 import {
   DEFAULT_LAYOUT,
   normalizeLayout,
@@ -18,8 +18,6 @@ import {
   NetCard,
   SysInfoCard,
 } from "./widgets";
-import { useApp } from "../../stores/app";
-import { dashboardFloat } from "../../lib/ipc";
 
 const WIDGET_COMPONENTS: Record<WidgetId, () => React.ReactNode> = {
   cpu: () => <CpuCard />,
@@ -39,7 +37,6 @@ export function DashboardPage() {
   const saveLayout = useDashboard((s) => s.saveLayout);
   const { containerRef, width, mounted } = useContainerWidth({ initialWidth: 900 });
   const saveTimer = useRef<number | null>(null);
-  const pushToast = useApp((s) => s.pushToast);
 
   useEffect(() => {
     void loadLayout();
@@ -57,15 +54,6 @@ export function DashboardPage() {
 
   const widgets = useMemo(() => layout, [layout]);
 
-  async function openFloat() {
-    try {
-      await dashboardFloat.open({ width: 640, height: 440 });
-      pushToast("success", "已打开悬浮仪表盘（透明无边框，固定在最底层）");
-    } catch (e) {
-      pushToast("error", `打开悬浮仪表盘失败: ${String(e)}`);
-    }
-  }
-
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-2 border-b border-border px-4 py-2.5">
@@ -81,13 +69,6 @@ export function DashboardPage() {
           >
             <RotateCcw size={12} />
             重置布局
-          </button>
-          <button
-            onClick={() => void openFloat()}
-            className="flex items-center gap-1 rounded-lg border border-accent/50 bg-accent/10 px-2.5 py-1.5 text-xs text-accent hover:bg-accent/20"
-          >
-            <Pin size={12} />
-            固定到桌面（悬浮窗）
           </button>
         </div>
       </div>

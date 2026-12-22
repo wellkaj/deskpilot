@@ -478,22 +478,6 @@ export const cleanup = {
 };
 
 // ---------------------------------------------------------------------------
-// Floating dashboard window
-// ---------------------------------------------------------------------------
-
-export const dashboardFloat = {
-  open: (size?: { width: number; height: number; x?: number; y?: number }) =>
-    invoke<void>("dashboard_float_open", {
-      width: size?.width ?? null,
-      height: size?.height ?? null,
-      x: size?.x ?? null,
-      y: size?.y ?? null,
-    }),
-  close: () => invoke<void>("dashboard_float_close"),
-  setPinned: (pinned: boolean) =>
-    invoke<void>("dashboard_float_set_pinned", { pinned }),
-};
-
 // ---------------------------------------------------------------------------
 // Desktop island (v0.6): one-click classification + floating category window
 // ---------------------------------------------------------------------------

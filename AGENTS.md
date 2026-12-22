@@ -83,13 +83,11 @@ Rust 工具链位于 `~/.cargo/bin`（rustup stable + MSVC Build Tools + Windows
 - 命令：`cleanup_scan / cleanup_find_duplicates / cleanup_reveal`
 - 前端：`src/modules/cleanup/CleanupPage.tsx`（侧边栏「空间清理」），大文件/目录占用/重复文件三个页签
 - 仪表盘拖拽布局：`src/modules/dashboard/layoutStore.ts`（zustand + tauri-plugin-store `dashboard-layout.json`）、`widgets.tsx`（卡片组件，标题栏带 `widget-handle`）、`DashboardPage.tsx`（`GridLayout` + `useContainerWidth`，RGL v3）
-- 悬浮仪表盘：`FloatDashboard.tsx`（`index.html?float=1`），命令 `dashboard_float_open/close/set_pinned`；窗口 `dashboard-float` 透明、无边框、`always_on_bottom`、跳过任务栏、不写入 window-state；capabilities 已包含 `dashboard-float` 与 `store:default`
 - 注意：`tauri.conf.json` 主窗口不需要透明；悬浮窗在 Rust 端用 `WebviewWindowBuilder` 创建
 
 ## 灵动岛与桌面整理悬浮窗（v0.6 已实现）
 
 - 主窗口顶栏：`src/modules/dashboard/DynamicIsland.tsx`（胶囊悬停/点击展开，内含 CPU/内存/网络曲线与快捷入口），挂在 `App.tsx`
-- 悬浮仪表盘收起：`FloatDashboard.tsx` 标题栏 ChevronUp 按钮 → `setSize(LogicalSize(260,44))`，胶囊显示 CPU% + 呼吸灯
 - 桌面整理岛：`src/modules/deskorganizer/DesktopIsland.tsx`（`index.html?island=1`），Rust `island_open/close/set_on_top/set_size`
   - 窗口：透明、无边框、`always_on_top(true)`、跳过任务栏、位于主显示器工作区右下角，尺寸 360×520（最小 280×280）
   - 核心逻辑：`organizer/classify.rs`（`preview_desktop` / `classify_desktop` / `import_paths`），命令 `organizer_classify_preview` / `organizer_classify_execute` / `organizer_import_paths`
