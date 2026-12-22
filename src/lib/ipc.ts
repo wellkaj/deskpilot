@@ -544,3 +544,11 @@ export type TrashResult = {
   freed_bytes: number;
   errors: string[];
 };
+
+export const islandPill = {
+  open: () => invoke<void>("island_pill_open"),
+  dismiss: () => invoke<void>("island_pill_dismiss"),
+  resize: (width: number, height: number) =>
+    invoke<void>("island_pill_resize", { width, height }),
+  restore: () => invoke<void>("island_pill_restore"),
+};

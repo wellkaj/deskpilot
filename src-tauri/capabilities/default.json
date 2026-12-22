@@ -5,7 +5,8 @@
   "windows": [
     "main",
     "dashboard-float",
-    "desktop-island"
+    "desktop-island",
+    "island-pill"
   ],
   "permissions": [
     "core:default",

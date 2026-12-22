@@ -98,6 +98,14 @@ Rust 工具链位于 `~/.cargo/bin`（rustup stable + MSVC Build Tools + Windows
 - 通用命令：`open_path` / `reveal_path`（走 opener 插件）
 - capabilities 新增窗口 `desktop-island`，权限新增 `set-always-on-top / set-size / set-position / hide`
 
+## 最小化灵动岛与桌面整理岛改版（v0.7 已实现）
+
+- 最小化胶囊：`src-tauri/src/lib.rs` 的 `spawn_pill_monitor` 线程每 350ms 检查主窗口 `is_minimized()`，最小化且未被用户关闭时创建/显示 `island-pill` 窗口（`index.html?pill=1`，360×56，顶部居中，透明/无边框/置顶/跳过任务栏）；恢复主窗口后自动隐藏
+  - 命令：`island_pill_open / island_pill_dismiss / island_pill_resize / island_pill_restore`
+  - 前端：`src/modules/dashboard/IslandPill.tsx`（悬停/点击展开到 480×430，展示曲线与快捷操作）
+- 桌面整理岛改版：`src/modules/deskorganizer/DesktopIsland.tsx`（磨砂玻璃面板 + 搜索框 + 图标网格每页 12 个 + `‹ 1/4 ›` 分页 + 底部分类快捷图标 + 一键整理）
+- capabilities 窗口列表新增 `island-pill`
+
 ## 当前进度（2026-12-22）
 
 - [x] 仓库初始化：MIT LICENSE、.gitignore、Tauri 2 + React 19 + Tailwind v4 脚手架、Rust workspace

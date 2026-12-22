@@ -58,6 +58,9 @@ struct AppState {
     sys_info: SystemInfo,
     quitting: AtomicBool,
     organizer: OrganizerState,
+    /// True when the user dismissed the minimized "island pill" overlay; reset
+    /// as soon as the main window becomes visible again.
+    pill_dismissed: AtomicBool,
 }
 
 #[tauri::command]
@@ -639,7 +642,7 @@ async fn island_open(app: AppHandle) -> Result<(), String> {
             let h = wa.size.height as f64 / scale;
             let px = wa.position.x as f64 / scale;
             let py = wa.position.y as f64 / scale;
-            (px + w - 380.0, py + h - 560.0)
+            (px + w - 460.0, py + h - 580.0)
         })
         .unwrap_or((960.0, 400.0));
 
@@ -649,8 +652,8 @@ async fn island_open(app: AppHandle) -> Result<(), String> {
         tauri::WebviewUrl::App("index.html?island=1".into()),
     )
     .title("DeskPilot 桌面整理")
-    .inner_size(360.0, 520.0)
-    .min_inner_size(280.0, 280.0)
+    .inner_size(440.0, 520.0)
+    .min_inner_size(320.0, 300.0)
     .position(x.max(0.0), y.max(0.0))
     .decorations(false)
     .transparent(true)
@@ -731,6 +734,142 @@ fn reveal_path(path: String, app: AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+// ---------------------------------------------------------------------------
+// Minimized "dynamic island" pill overlay
+//
+// A small transparent borderless window pinned to the top-center of the
+// primary monitor. It appears when the main window is minimized (or hidden to
+// the tray) and expands into a status panel on hover/click, mirroring the
+// iOS dynamic-island interaction.
+// ---------------------------------------------------------------------------
+
+const PILL_LABEL: &str = "island-pill";
+const PILL_COLLAPSED_W: f64 = 360.0;
+const PILL_COLLAPSED_H: f64 = 56.0;
+
+/// Top-center geometry of the primary monitor's work area (logical pixels).
+fn pill_position(app: &AppHandle, width: f64) -> (f64, f64) {
+    if let Ok(Some(m)) = app.primary_monitor() {
+        let s = m.scale_factor();
+        let wa = m.work_area();
+        let left = wa.position.x as f64 / s;
+        let top = wa.position.y as f64 / s;
+        let w = wa.size.width as f64 / s;
+        let x = left + (w - width) / 2.0;
+        return (x.max(0.0), (top + 6.0).max(0.0));
+    }
+    (600.0, 6.0)
+}
+
+fn create_pill(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
+    if let Some(win) = app.get_webview_window(PILL_LABEL) {
+        let _ = win.show();
+        return Ok(win);
+    }
+    let (x, y) = pill_position(app, PILL_COLLAPSED_W);
+    let win = tauri::WebviewWindowBuilder::new(
+        app,
+        PILL_LABEL,
+        tauri::WebviewUrl::App("index.html?pill=1".into()),
+    )
+    .title("DeskPilot 灵动岛")
+    .inner_size(PILL_COLLAPSED_W, PILL_COLLAPSED_H)
+    .min_inner_size(240.0, 48.0)
+    .position(x, y)
+    .decorations(false)
+    .transparent(true)
+    .shadow(false)
+    .no_redirection_bitmap(true)
+    .skip_taskbar(true)
+    .always_on_top(true)
+    .resizable(true)
+    .visible(false)
+    .build()
+    .map_err(|e| e.to_string())?;
+    let _ = win.show();
+    Ok(win)
+}
+
+#[tauri::command]
+async fn island_pill_open(app: AppHandle) -> Result<(), String> {
+    if let Some(state) = app.try_state::<AppState>() {
+        state.pill_dismissed.store(false, Ordering::SeqCst);
+    }
+    create_pill(&app).map(|_| ())
+}
+
+#[tauri::command]
+fn island_pill_dismiss(app: AppHandle) {
+    if let Some(state) = app.try_state::<AppState>() {
+        state.pill_dismissed.store(true, Ordering::SeqCst);
+    }
+    if let Some(win) = app.get_webview_window(PILL_LABEL) {
+        let _ = win.hide();
+    }
+}
+
+#[tauri::command]
+fn island_pill_resize(width: f64, height: f64, app: AppHandle) -> Result<(), String> {
+    let w = width.clamp(260.0, 1000.0);
+    let h = height.clamp(48.0, 800.0);
+    if let Some(win) = app.get_webview_window(PILL_LABEL) {
+        let (x, y) = pill_position(&app, w);
+        win.set_size(tauri::LogicalSize::new(w, h))
+            .map_err(|e| e.to_string())?;
+        win.set_position(tauri::LogicalPosition::new(x, y))
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Restore the main window from the pill (and let the monitor hide the pill).
+#[tauri::command]
+fn island_pill_restore(app: AppHandle) {
+    show_window(&app);
+    if let Some(state) = app.try_state::<AppState>() {
+        state.pill_dismissed.store(false, Ordering::SeqCst);
+    }
+}
+
+fn spawn_pill_monitor(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = std::thread::Builder::new()
+        .name("deskpilot-pill-monitor".into())
+        .spawn(move || {
+            loop {
+                std::thread::sleep(Duration::from_millis(350));
+                let Some(main) = handle.get_webview_window("main") else {
+                    continue;
+                };
+                // Only when minimized: hiding to the tray stays quiet.
+                let minimized = main.is_minimized().unwrap_or(false);
+                let should_show = minimized;
+                let dismissed = handle
+                    .try_state::<AppState>()
+                    .map(|s| s.pill_dismissed.load(Ordering::SeqCst))
+                    .unwrap_or(false);
+                if !should_show
+                    && dismissed
+                    && let Some(state) = handle.try_state::<AppState>()
+                {
+                    state.pill_dismissed.store(false, Ordering::SeqCst);
+                }
+                let pill_visible = handle
+                    .get_webview_window(PILL_LABEL)
+                    .and_then(|w| w.is_visible().ok())
+                    .unwrap_or(false);
+                if should_show && !dismissed && !pill_visible {
+                    let _ = create_pill(&handle);
+                } else if !should_show
+                    && pill_visible
+                    && let Some(p) = handle.get_webview_window(PILL_LABEL)
+                {
+                    let _ = p.hide();
+                }
+            }
+        });
+}
+
 fn show_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.show();
@@ -744,8 +883,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let hide = MenuItem::with_id(app, "hide", "隐藏到托盘", true, None::<&str>)?;
     let float = MenuItem::with_id(app, "float", "悬浮仪表盘", true, None::<&str>)?;
     let island = MenuItem::with_id(app, "island", "桌面整理悬浮窗", true, None::<&str>)?;
+    let pill = MenuItem::with_id(app, "pill", "灵动岛胶囊", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &hide, &float, &island, &quit])?;
+    let menu = Menu::with_items(app, &[&show, &hide, &float, &island, &pill, &quit])?;
 
     TrayIconBuilder::with_id("deskpilot-tray")
         .icon(app.default_window_icon().cloned().expect("missing icon"))
@@ -769,6 +909,12 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 let handle = app.clone();
                 tauri::async_runtime::spawn(async move {
                     let _ = island_open(handle).await;
+                });
+            }
+            "pill" => {
+                let handle = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = island_pill_open(handle).await;
                 });
             }
             "quit" => {
@@ -813,7 +959,8 @@ pub fn run() {
             tauri_plugin_window_state::Builder::default()
                 .skip_initial_state(FLOAT_LABEL)
                 .skip_initial_state(ISLAND_LABEL)
-                .with_denylist(&[FLOAT_LABEL, ISLAND_LABEL])
+                .skip_initial_state(PILL_LABEL)
+                .with_denylist(&[FLOAT_LABEL, ISLAND_LABEL, PILL_LABEL])
                 .build(),
         )
         .plugin(tauri_plugin_store::Builder::default().build())
@@ -835,9 +982,11 @@ pub fn run() {
                     paths: organizer_paths,
                     gate: Mutex::new(()),
                 },
+                pill_dismissed: AtomicBool::new(false),
             });
 
             build_tray(app.handle())?;
+            spawn_pill_monitor(app.handle());
 
             // Background sampler: owns its own thread so UI/IPC never blocks.
             let handle = app.handle().clone();
@@ -930,6 +1079,10 @@ pub fn run() {
             island_close,
             island_set_on_top,
             island_set_size,
+            island_pill_open,
+            island_pill_dismiss,
+            island_pill_resize,
+            island_pill_restore,
             organizer_import_paths,
             open_path,
             reveal_path,
