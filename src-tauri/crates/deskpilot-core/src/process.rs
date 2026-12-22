@@ -140,7 +140,7 @@ impl ProcessMonitor {
             }
             self.first_refresh = false;
         }
-        out.sort_by(|a, b| b.memory.cmp(&a.memory));
+        out.sort_by_key(|p| std::cmp::Reverse(p.memory));
         out
     }
 
@@ -191,7 +191,7 @@ pub fn kill_process(
         if graceful && request_close_windows_for_pid(pid) {
             return Ok(ProcessKillOutcome::CloseRequested);
         }
-        return terminate_pid(pid);
+        terminate_pid(pid)
     }
 
     #[cfg(not(windows))]
@@ -250,10 +250,11 @@ fn request_close_windows_for_pid(pid: u32) -> bool {
         unsafe {
             let ctx = &*(lparam.0 as *const Ctx);
             GetWindowThreadProcessId(hwnd, Some(&mut win_pid));
-            if win_pid == ctx.target_pid && IsWindowVisible(hwnd).as_bool() {
-                if PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)).is_ok() {
-                    ctx.posted.store(true, Ordering::SeqCst);
-                }
+            if win_pid == ctx.target_pid
+                && IsWindowVisible(hwnd).as_bool()
+                && PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)).is_ok()
+            {
+                ctx.posted.store(true, Ordering::SeqCst);
             }
         }
         // Continue enumerating.

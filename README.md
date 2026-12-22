@@ -2,7 +2,7 @@
 
 > 本地优先的 Windows 桌面系统工具箱：仪表盘监控 · 进程管理 · 桌面整理 · 文件转换与压缩。
 
-[![CI](https://github.com/OWNER/deskpilot/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/deskpilot/actions/workflows/ci.yml)
+[![CI](https://github.com/wellkaj/deskpilot/actions/workflows/ci.yml/badge.svg)](https://github.com/wellkaj/deskpilot/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **中文** | [English](#english)

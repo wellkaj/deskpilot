@@ -190,7 +190,7 @@ impl Collector {
         let mut tx = 0u64;
         let mut rx_total = 0u64;
         let mut tx_total = 0u64;
-        for (_, data) in self.networks.iter() {
+        for data in self.networks.values() {
             rx += data.received();
             tx += data.transmitted();
             rx_total += data.total_received();
