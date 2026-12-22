@@ -1,0 +1,42 @@
+[workspace]
+members = [".", "crates/deskpilot-core"]
+resolver = "3"
+
+[package]
+name = "deskpilot"
+version = "0.1.0"
+description = "DeskPilot - 驾驭你的桌面 / Local-first Windows desktop toolbox"
+authors = ["DeskPilot Contributors"]
+edition = "2024"
+
+[lib]
+name = "deskpilot_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+deskpilot-core = { path = "crates/deskpilot-core" }
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-opener = "2"
+tauri-plugin-store = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-autostart = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-window-state = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-process = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

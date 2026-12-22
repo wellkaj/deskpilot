@@ -1,0 +1,83 @@
+# AGENTS.md — DeskPilot 开发约定（供 AI 与人类协作者使用）
+
+> 每次修改代码前先读本文件。它记录仓库结构、不可违反的安全不变量、常用命令和当前进度。
+
+## 项目一句话
+
+DeskPilot 是本地优先的 Windows 桌面工具箱（Tauri 2 + React + Rust），包含仪表盘监控、进程管理、桌面整理与文件工具。所有数据仅本地存储，不收集遥测。
+
+## 仓库结构
+
+```text
+deskpilot/
+├─ src/                         # React 19 + TS + Tailwind v4 前端
+│  ├─ lib/ipc.ts                # 所有 invoke/listen 的类型化封装（组件禁止直接 invoke）
+│  ├─ lib/format.ts             # 字节/速率/百分比格式化
+│  ├─ stores/app.ts             # zustand 全局状态 + metrics 事件订阅
+│  ├─ components/               # Sidebar / Toaster / Sparkline(uPlot)
+│  └─ modules/<feature>/        # dashboard / process / settings / placeholders
+├─ src-tauri/
+│  ├─ src/lib.rs                # Tauri 宿主：commands、托盘、采样线程、窗口事件
+│  ├─ Cargo.toml                # [workspace] members = [".", "crates/deskpilot-core"]
+│  └─ crates/deskpilot-core/    # 与 UI 无关的核心逻辑（可单测、可复用为 CLI）
+│     ├─ src/collector.rs       # sysinfo 采集：CPU/内存/磁盘/网络
+│     └─ src/process.rs         # 进程列表、保护名单、温和关闭(WC_CLOSE)/强制结束、CSV 导出
+├─ docs/OUTLINE.md              # 产品大纲与路线图
+└─ .github/workflows/ci.yml     # Windows CI：fmt/clippy/test + tsc/vite build
+```
+
+## 常用命令
+
+```bash
+npm install                      # 前端依赖
+npm run tauri dev                # 开发运行（需 Rust 工具链，见下）
+npm run build                    # tsc + vite build
+npm run typecheck                # 仅 TS 类型检查
+npm run test:core                # cargo test -p deskpilot-core
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+npm run tauri build              # 产出 NSIS 安装包（src-tauri/target/release/bundle/nsis）
+```
+
+Rust 工具链位于 `~/.cargo/bin`（rustup stable + MSVC Build Tools + Windows SDK），bash 中若找不到 `cargo` 先 `export PATH="$HOME/.cargo/bin:$PATH"`。npm registry 为 npmmirror。
+
+## 架构约定
+
+- **核心逻辑放 `deskpilot-core`**，不依赖 tauri；宿主层 `src/lib.rs` 只做状态包装、事件转发、command 暴露。
+- **前后端类型手工对齐**：修改 `collector.rs`/`process.rs` 中的 `#[derive(Serialize)]` 结构体时，必须同步更新 `src/lib/ipc.ts` 的同名类型。（后续可引入 tauri-specta 自动生成。）
+- **采集在独立 `std::thread`**（`deskpilot-sampler`），通过 `metrics:tick` 事件广播；前端只用 `listen`，不轮询 `get_metrics`。采样间隔由 `AppState.poll_ms` 控制（250–10000ms）。
+- **前端 IPC 只经 `src/lib/ipc.ts`**。不向 webview 授予 fs/shell 权限；所有文件与进程操作必须在 Rust 侧实现。
+- **错误模型**：core 的公开函数返回 `Result<_, XxxError>`（thiserror + serde），前端统一用 `describeXxxError` 转成中文提示。
+- 进程刷新：`sysinfo 0.40` 的 `System::new()` 返回 `Result`；CPU 列表需 `refresh_cpu_list` 才会填充；`Cpu::usage()`（非 `cpu_usage`）；`Disks::refresh_specifics(true, kind)` 两个参数。
+
+## 安全不变量（不可违反）
+
+1. **受保护进程禁止结束**：`process.rs::PROTECTED_NAMES` + PID 0/4；`kill_process` 必须拒绝、返回 `Protected`；自身 PID 返回 `SelfProcess`。不提供绕过选项。
+2. **删除进隔离区，不直接删除**（桌面整理实施时）：移动/重命名可应用内撤销；“彻底删除/系统回收站”必须显式选择且提示不可撤销。
+3. **先写 journal 再动文件**，崩溃后可回滚；撤销逆序执行且不覆盖已存在的目标文件。
+4. **命名冲突不覆盖**，自动 `name (2).ext` 并把实际路径记入 journal。
+5. 桌面整理只能操作用户显式加入的目录（默认仅桌面）；规则目标禁止指向系统目录或盘符根。
+6. 外部组件（ffmpeg/7z）下载必须校验 sha256；仅从 Rust 侧 `Command` 启动子进程，Windows 下加 `CREATE_NO_WINDOW`，不开放 shell 插件。
+7. ffmpeg 只分发 LGPL 构建；`THIRD-PARTY-NOTICES` 需随包声明。
+
+## 当前进度（2026-12-22）
+
+- [x] 仓库初始化：MIT LICENSE、.gitignore、Tauri 2 + React 19 + Tailwind v4 脚手架、Rust workspace
+- [x] `deskpilot-core`：collector（CPU/内存/磁盘/网络 + SystemInfo）、process（列表/保护/温和关闭 WM_CLOSE/强制结束/CSV），6 个单测通过
+- [x] Tauri 宿主：单实例、托盘（显示/隐藏/退出）、关闭到托盘、自启、通知、窗口状态、`metrics:tick` 推送、全部 commands
+- [x] 前端：仪表盘（CPU/内存/网络曲线 + 磁盘/系统信息/时钟卡片）、进程管理页（虚拟列表、搜索、排序、分组、安全结束确认框、CSV 导出）、设置页（采样间隔/自启/通知测试）、占位页
+- [ ] 桌面整理（下一步，v0.3）：规则 Schema、dry-run、journal、隔离区、撤销
+- [ ] 文件工具（v0.4）：任务队列、图片转换、ZIP、批量重命名
+- [ ] 仪表盘拖拽布局（react-grid-layout v3 API：`useContainerWidth` + `GridLayout`，见 docs/PLAN.md）
+- [ ] 迷你悬浮窗、多 profile、主题、i18n
+- [ ] GitHub Actions CI、自动更新（updater + 签名）、规则包导入导出
+
+## 文档索引
+
+- `docs/OUTLINE.md`：产品定位、模块、12 个月路线图、风险
+- `docs/PLAN.md`：架构决策、各模块细化设计、功能增删建议、优化清单
+
+## 提交与发布约定
+
+- Conventional Commits（feat/fix/docs/chore/refactor/test/ci）
+- 版本号：`package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 三处同步
+- 危险操作相关的 PR 必须附带 dry-run/撤销路径的测试

@@ -1,0 +1,68 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #0b0e14;
+  --color-panel: #11151d;
+  --color-panel-2: #161b26;
+  --color-border: #232a38;
+  --color-fg: #e6ebf4;
+  --color-muted: #8b95a8;
+  --color-accent: #4f8cff;
+  --color-accent-2: #34d399;
+  --color-warn: #f59e0b;
+  --color-danger: #ef4444;
+  --font-sans: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+/* Slim scrollbars that match the theme */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #2a3242 transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background: #2a3242;
+  border-radius: 4px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* uPlot axis/legend tweaks (not visible by default, kept small) */
+.u-legend {
+  font-size: 11px;
+  color: var(--color-muted);
+}
+
+.react-grid-item.react-grid-placeholder {
+  background: rgba(79, 140, 255, 0.18);
+  border: 1px dashed rgba(79, 140, 255, 0.6);
+  border-radius: 12px;
+}
+
+.react-grid-item > .react-resizable-handle {
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.react-grid-item:hover > .react-resizable-handle {
+  opacity: 0.8;
+}
