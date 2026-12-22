@@ -4,7 +4,7 @@ resolver = "3"
 
 [package]
 name = "deskpilot"
-version = "0.5.0"
+version = "0.6.0"
 description = "DeskPilot - 驾驭你的桌面 / Local-first Windows desktop toolbox"
 authors = ["DeskPilot Contributors"]
 edition = "2024"

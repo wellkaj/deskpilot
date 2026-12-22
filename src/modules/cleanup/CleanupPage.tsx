@@ -12,6 +12,7 @@ import { useCallback, useState } from "react";
 import { useApp } from "../../stores/app";
 import {
   cleanup as api,
+  cleanupTrash,
   type DirEntry,
   type DuplicateGroup,
   type DuplicateReport,
@@ -89,6 +90,21 @@ export function CleanupPage() {
       await api.reveal(path);
     } catch (e) {
       pushToast("error", `打开位置失败: ${errText(e)}`);
+    }
+  }
+
+  async function trash(paths: string[]) {
+    if (!paths.length) return;
+    try {
+      const r = await cleanupTrash(paths);
+      pushToast(
+        r.failed ? "error" : "success",
+        `已移入隔离区 ${r.moved} 个（释放 ${fmtBytes(r.freed_bytes)}）${r.failed ? `，失败 ${r.failed}` : ""}，可在「桌面整理 → 历史记录」撤销`,
+      );
+      if (tab === "large") void scan();
+      else if (tab === "dupes") void scanDupes();
+    } catch (e) {
+      pushToast("error", `移入隔离区失败: ${errText(e)}`);
     }
   }
 
@@ -219,7 +235,11 @@ export function CleanupPage() {
 
       <div className="min-h-0 flex-1 overflow-auto">
         {tab === "large" && (
-          <LargeFilesTab files={report?.large_files ?? []} onReveal={(p) => void reveal(p)} />
+          <LargeFilesTab
+            files={report?.large_files ?? []}
+            onReveal={(p) => void reveal(p)}
+            onTrash={(p) => void trash([p])}
+          />
         )}
         {tab === "dirs" && (
           <DirsTab dirs={report?.top_dirs ?? []} onReveal={(p) => void reveal(p)} />
@@ -229,6 +249,7 @@ export function CleanupPage() {
             report={dupes}
             scanning={dupScanning}
             onReveal={(p) => void reveal(p)}
+            onTrash={(paths) => void trash(paths)}
           />
         )}
       </div>
@@ -247,9 +268,11 @@ function EmptyHint({ text }: { text: string }) {
 function LargeFilesTab({
   files,
   onReveal,
+  onTrash,
 }: {
   files: LargeFile[];
   onReveal: (p: string) => void;
+  onTrash: (p: string) => void;
 }) {
   if (!files.length) {
     return <EmptyHint text="点击「扫描」查看目录中最大的 50 个文件" />;
@@ -299,12 +322,21 @@ function LargeFilesTab({
                     : "-"}
                 </td>
                 <td className="px-2 py-1.5 text-right">
-                  <button
-                    onClick={() => onReveal(f.path)}
-                    className="rounded border border-border px-2 py-0.5 text-[11px] text-muted hover:border-accent/50 hover:text-accent"
-                  >
-                    打开位置
-                  </button>
+                  <div className="flex justify-end gap-1">
+                    <button
+                      onClick={() => onReveal(f.path)}
+                      className="rounded border border-border px-2 py-0.5 text-[11px] text-muted hover:border-accent/50 hover:text-accent"
+                    >
+                      打开位置
+                    </button>
+                    <button
+                      onClick={() => onTrash(f.path)}
+                      className="rounded border border-border px-2 py-0.5 text-[11px] text-muted hover:border-danger/50 hover:text-danger"
+                      title="移入隔离区，可在历史记录撤销"
+                    >
+                      隔离
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}
@@ -371,10 +403,12 @@ function DupesTab({
   report,
   scanning,
   onReveal,
+  onTrash,
 }: {
   report: DuplicateReport | null;
   scanning: boolean;
   onReveal: (p: string) => void;
+  onTrash: (paths: string[]) => void;
 }) {
   if (!report) {
     return (
@@ -397,7 +431,7 @@ function DupesTab({
         共 {report.groups.length} 组重复，占用 {fmtBytes(report.total_wasted)}；建议每组保留一份，其余自行清理。
       </div>
       {report.groups.map((g) => (
-        <DupGroup key={`${g.hash}-${g.keep}`} g={g} onReveal={onReveal} />
+        <DupGroup key={`${g.hash}-${g.keep}`} g={g} onReveal={onReveal} onTrash={onTrash} />
       ))}
     </div>
   );
@@ -406,9 +440,11 @@ function DupesTab({
 function DupGroup({
   g,
   onReveal,
+  onTrash,
 }: {
   g: DuplicateGroup;
   onReveal: (p: string) => void;
+  onTrash: (paths: string[]) => void;
 }) {
   const [open, setOpen] = useState(false);
   const Chevron = open ? ChevronDown : ChevronRight;
@@ -428,6 +464,15 @@ function DupGroup({
       </button>
       {open && (
         <div className="border-t border-border/60 px-3 py-2 text-[11px]">
+          <div className="mb-2 flex justify-end">
+            <button
+              onClick={() => onTrash(g.copies)}
+              className="rounded border border-danger/40 bg-danger/10 px-2 py-1 text-[11px] text-danger hover:bg-danger/20"
+              title="把该组所有副本移入隔离区，可在历史记录撤销"
+            >
+              副本移入隔离区（{g.copies.length} 个，释放 {fmtBytes(g.wasted_bytes)}）
+            </button>
+          </div>
           <div className="flex items-center gap-2">
             <span className="rounded bg-accent-2/15 px-1.5 py-0.5 text-accent-2">保留</span>
             <span className="min-w-0 flex-1 truncate font-mono" title={g.keep}>

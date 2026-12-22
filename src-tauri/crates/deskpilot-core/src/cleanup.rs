@@ -319,6 +319,130 @@ fn sha256_file(path: &Path) -> std::io::Result<String> {
     Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TrashResult {
+    pub batch_id: String,
+    pub moved: usize,
+    pub failed: usize,
+    pub freed_bytes: u64,
+    pub errors: Vec<String>,
+}
+
+/// Move the given files into the quarantine folder (`<quarantine>/<batch_id>/`),
+/// journaling each move so it can be restored via `organizer::executor::undo`.
+///
+/// This never deletes anything: files are only moved, and the journal keeps
+/// the original path so undo can put them back.
+pub fn trash_files(
+    paths: &[String],
+    journal: &crate::organizer::Journal,
+    quarantine_root: &Path,
+) -> Result<TrashResult, crate::organizer::OrganizerError> {
+    use crate::organizer::journal::NewOp;
+    let batch_id = uuid::Uuid::new_v4().to_string();
+    let first_dir = paths
+        .first()
+        .and_then(|p| Path::new(p).parent())
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
+    journal.create_batch(&batch_id, &first_dir, paths.len(), now_unix())?;
+
+    let mut moved = 0usize;
+    let mut failed = 0usize;
+    let mut freed = 0u64;
+    let mut errors = Vec::new();
+    let mut seq = 0i64;
+    let qdir = quarantine_root.join(&batch_id);
+    let _ = fs::create_dir_all(&qdir);
+
+    for p in paths {
+        let src = PathBuf::from(p);
+        let meta = match fs::metadata(&src) {
+            Ok(m) if m.is_file() => m,
+            Ok(_) => {
+                failed += 1;
+                errors.push(format!("不是普通文件: {p}"));
+                continue;
+            }
+            Err(e) => {
+                failed += 1;
+                errors.push(format!("无法读取: {p} ({e})"));
+                continue;
+            }
+        };
+        let name = src
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "file".into());
+        let mut dst = qdir.join(&name);
+        if dst.exists() {
+            let stem = src
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| name.clone());
+            let ext = src
+                .extension()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            for n in 2..10_000 {
+                let cand = qdir.join(if ext.is_empty() {
+                    format!("{stem} ({n})")
+                } else {
+                    format!("{stem} ({n}).{ext}")
+                });
+                if !cand.exists() {
+                    dst = cand;
+                    break;
+                }
+            }
+        }
+        let mtime = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let op_id = journal.insert_op(&NewOp {
+            batch_id: &batch_id,
+            seq,
+            kind: "trash",
+            src: &src,
+            dst: &dst,
+            size: meta.len(),
+            mtime,
+        })?;
+        seq += 1;
+        match fs::rename(&src, &dst) {
+            Ok(()) => {
+                journal.mark_op_done(op_id)?;
+                moved += 1;
+                freed += meta.len();
+            }
+            Err(e) => {
+                let msg = format!("{e}");
+                journal.mark_op_failed(op_id, &msg)?;
+                failed += 1;
+                errors.push(format!("移动失败: {p} ({msg})"));
+            }
+        }
+    }
+    journal.finish_batch(&batch_id, moved as i64)?;
+    Ok(TrashResult {
+        batch_id,
+        moved,
+        failed,
+        freed_bytes: freed,
+        errors,
+    })
+}
+
+fn now_unix() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
 /// Reveal a path in Explorer / Finder / file manager.
 pub fn reveal_in_dir(path: &Path) -> Result<(), CleanupError> {
     let target = if path.is_dir() {

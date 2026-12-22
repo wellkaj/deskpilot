@@ -7,6 +7,7 @@ import {
   Eye,
   FileText,
   FolderCog,
+  Layers,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -18,6 +19,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useApp } from "../../stores/app";
 import {
+  island,
   organizer as api,
   type BatchResult,
   type BatchSummary,
@@ -157,6 +159,7 @@ export function OrganizerPage() {
       const res = await api.execute();
       setLastResult(res);
       setPlan(null);
+      void (await import("@tauri-apps/api/event")).emit("organizer:changed");
       pushToast(
         res.failed ? "error" : "success",
         `整理完成：成功 ${res.succeeded} 个${res.failed ? `，失败 ${res.failed} 个` : ""}`,
@@ -180,6 +183,7 @@ export function OrganizerPage() {
           ? `已撤销 ${res.restored} 个，跳过 ${res.skipped.length} 个（${res.skipped[0].reason}）`
           : `已撤销并恢复 ${res.restored} 个文件`,
       );
+      void (await import("@tauri-apps/api/event")).emit("organizer:changed");
       await refreshAll();
     } catch (e) {
       pushToast("error", `撤销失败: ${errText(e)}`);
@@ -268,6 +272,14 @@ export function OrganizerPage() {
             >
               <Plus size={12} />
               编辑规则
+            </button>
+            <button
+              onClick={() => void island.open().catch(() => {})}
+              className="flex items-center gap-1 rounded-lg border border-accent/50 bg-accent/10 px-2.5 py-1.5 text-xs text-accent hover:bg-accent/20"
+              title="打开桌面分类悬浮窗"
+            >
+              <Layers size={12} />
+              桌面整理悬浮窗
             </button>
           </div>
         </div>

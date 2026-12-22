@@ -86,6 +86,18 @@ Rust 工具链位于 `~/.cargo/bin`（rustup stable + MSVC Build Tools + Windows
 - 悬浮仪表盘：`FloatDashboard.tsx`（`index.html?float=1`），命令 `dashboard_float_open/close/set_pinned`；窗口 `dashboard-float` 透明、无边框、`always_on_bottom`、跳过任务栏、不写入 window-state；capabilities 已包含 `dashboard-float` 与 `store:default`
 - 注意：`tauri.conf.json` 主窗口不需要透明；悬浮窗在 Rust 端用 `WebviewWindowBuilder` 创建
 
+## 灵动岛与桌面整理悬浮窗（v0.6 已实现）
+
+- 主窗口顶栏：`src/modules/dashboard/DynamicIsland.tsx`（胶囊悬停/点击展开，内含 CPU/内存/网络曲线与快捷入口），挂在 `App.tsx`
+- 悬浮仪表盘收起：`FloatDashboard.tsx` 标题栏 ChevronUp 按钮 → `setSize(LogicalSize(260,44))`，胶囊显示 CPU% + 呼吸灯
+- 桌面整理岛：`src/modules/deskorganizer/DesktopIsland.tsx`（`index.html?island=1`），Rust `island_open/close/set_on_top/set_size`
+  - 窗口：透明、无边框、`always_on_top(true)`、跳过任务栏、位于主显示器工作区右下角，尺寸 360×520（最小 280×280）
+  - 核心逻辑：`organizer/classify.rs`（`preview_desktop` / `classify_desktop` / `import_paths`），命令 `organizer_classify_preview` / `organizer_classify_execute` / `organizer_import_paths`
+  - 窗口间同步：主窗口整理/撤销后 emit `organizer:changed`，岛监听并刷新
+- 空间清理隔离：`cleanup::trash_files` + 命令 `cleanup_trash`（复用 organizer journal，历史记录可撤销）
+- 通用命令：`open_path` / `reveal_path`（走 opener 插件）
+- capabilities 新增窗口 `desktop-island`，权限新增 `set-always-on-top / set-size / set-position / hide`
+
 ## 当前进度（2026-12-22）
 
 - [x] 仓库初始化：MIT LICENSE、.gitignore、Tauri 2 + React 19 + Tailwind v4 脚手架、Rust workspace

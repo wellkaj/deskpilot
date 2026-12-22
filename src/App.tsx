@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Sidebar } from "./components/Sidebar";
 import { Toaster } from "./components/Toaster";
 import { DashboardPage } from "./modules/dashboard/DashboardPage";
+import { DynamicIsland } from "./modules/dashboard/DynamicIsland";
 import { ProcessPage } from "./modules/process/ProcessPage";
 import { OrganizerPage } from "./modules/deskorganizer/OrganizerPage";
 import { FilesPage } from "./modules/files/FilesPage";
@@ -56,6 +57,7 @@ export default function App() {
         {page === "cleanup" && <CleanupPage />}
         {page === "settings" && <SettingsPage />}
       </main>
+      <DynamicIsland />
       <Toaster />
     </div>
   );

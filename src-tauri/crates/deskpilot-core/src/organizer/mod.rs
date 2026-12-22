@@ -1,6 +1,7 @@
 //! DeskOrganizer: rule-based desktop organization with dry-run, journal and undo.
 
 pub mod categories;
+pub mod classify;
 pub mod executor;
 pub mod journal;
 pub mod planner;
@@ -10,6 +11,9 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 pub use categories::{CATEGORIES, CategoryDef, category_of, label_of};
+pub use classify::{
+    CategoryGroup, ClassifyPreview, ClassifyResult, classify_desktop, preview_desktop,
+};
 pub use executor::{BatchResult, OrganizerError, UndoResult, UndoSkip};
 pub use journal::{Batch, Journal, JournalError, OpRecord};
 pub use planner::{OrganizerPlan, PlanKind, PlanRow, ScanFile};

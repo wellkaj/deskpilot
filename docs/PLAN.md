@@ -128,5 +128,8 @@ CREATE TABLE ops(id INTEGER PRIMARY KEY, batch_id TEXT, seq INTEGER,
 - [x] v0.5：空间清理（大文件排行、目录占用、重复文件查找，只读）+ RGL 拖拽布局持久化（tauri-plugin-store）+ 透明无边框悬浮仪表盘（固定桌面，always-on-bottom）
   - 实现落点：`core/src/cleanup.rs`；命令 `cleanup_*` / `dashboard_float_*`；前端 `modules/cleanup/CleanupPage.tsx`、`modules/dashboard/{widgets,layoutStore,FloatDashboard}.tsx`
   - 悬浮窗：`WebviewWindowBuilder` 创建 `dashboard-float`，`decorations(false)` + `transparent(true)` + `shadow(false)` + `skip_taskbar(true)` + `always_on_bottom(true)`；前端 `?float=1` 路由 + 自带 metrics 订阅；透明度为 CSS 不透明度（30–100%）
-- [ ] v0.6+：迷你悬浮窗、温度/GPU 卡片、主题、i18n、自动更新
+- [x] v0.6：灵动岛风格顶栏（主窗口胶囊 + 悬浮仪表盘收起胶囊）、桌面整理悬浮窗（透明置顶、分类卡片纵向翻页、拖入自动归类）、空间清理隔离操作（大文件/重复副本 → 隔离区，可撤销）
+  - 实现落点：`organizer/classify.rs`、`cleanup::trash_files`；命令 `island_*` / `organizer_classify_*` / `organizer_import_paths` / `cleanup_trash` / `open_path` / `reveal_path`
+  - 桌面整理岛窗口：`desktop-island`（透明、无边框、置顶、跳过任务栏、右下角定位）
+- [ ] v0.7+：温度/GPU 卡片、主题、i18n、自动更新
 - [ ] v0.5+：规则包、重复文件、大文件分析、组件下载器、音视频、i18n、自动更新

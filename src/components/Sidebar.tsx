@@ -59,7 +59,7 @@ export function Sidebar() {
           隐藏到托盘
         </button>
         <div className="px-3 pt-1 text-[10px] text-muted/70">
-          v{import.meta.env.VITE_APP_VERSION ?? "0.5.0"} · 本地运行
+          v{import.meta.env.VITE_APP_VERSION ?? "0.6.0"} · 本地运行
         </div>
       </div>
     </aside>

@@ -1,6 +1,6 @@
-import { GripHorizontal, Minus, Pin, PinOff, X } from "lucide-react";
-import { useEffect, useState } from "react";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { ChevronDown, ChevronUp, GripHorizontal, Minus, Pin, PinOff, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { startMetricsListener, stopMetricsListener, useApp } from "../../stores/app";
 import { commands } from "../../lib/ipc";
 import { dashboardFloat } from "../../lib/ipc";
@@ -37,6 +37,26 @@ export function FloatDashboard() {
   const [opacity, setOpacity] = useState(() => readNum(OPACITY_KEY, 0.82));
   const [pinned, setPinned] = useState(() => readNum(PINNED_KEY, 1) !== 0);
   const [now, setNow] = useState(() => new Date());
+  const [collapsed, setCollapsed] = useState(false);
+  const expandedSize = useRef<{ width: number; height: number } | null>(null);
+
+  async function toggleCollapsed() {
+    const win = getCurrentWindow();
+    try {
+      if (!collapsed) {
+        const s = await win.outerSize();
+        const scale = await win.scaleFactor();
+        expandedSize.current = { width: s.width / scale, height: s.height / scale };
+        await win.setSize(new LogicalSize(260, 44));
+      } else {
+        const target = expandedSize.current ?? { width: 620, height: 430 };
+        await win.setSize(new LogicalSize(target.width, target.height));
+      }
+      setCollapsed((v) => !v);
+    } catch {
+      setCollapsed((v) => !v);
+    }
+  }
 
   useEffect(() => {
     const t = window.setInterval(() => setNow(new Date()), 1000);
@@ -110,6 +130,33 @@ export function FloatDashboard() {
   const memTotal = m?.mem.total ?? 0;
   const memPct = memTotal ? (memUsed / memTotal) * 100 : 0;
 
+  if (collapsed) {
+    return (
+      <div
+        className="flex h-screen w-screen items-center gap-2 overflow-hidden rounded-full border border-white/10 bg-[#0b0e14]/95 px-3 text-fg shadow-xl"
+        style={{ opacity }}
+        data-tauri-drag-region
+      >
+        <span className="relative flex h-2 w-2">
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent-2 opacity-60" />
+          <span className="relative inline-flex h-2 w-2 rounded-full bg-accent-2" />
+        </span>
+        <span className="text-[11px] font-semibold">DeskPilot</span>
+        <span className="font-mono text-[11px] text-muted">CPU {cpuPct.toFixed(0)}%</span>
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            void toggleCollapsed();
+          }}
+          title="展开"
+          className="ml-auto rounded-full p-1 text-muted hover:bg-white/10 hover:text-fg"
+        >
+          <ChevronDown size={12} />
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div
       className="flex h-screen w-screen flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0b0e14]/95 text-fg shadow-2xl"
@@ -126,6 +173,13 @@ export function FloatDashboard() {
           {now.toLocaleTimeString("zh-CN", { hour12: false })}
         </span>
         <div className="ml-auto flex items-center gap-1">
+          <button
+            onClick={() => void toggleCollapsed()}
+            title="收起为灵动岛胶囊"
+            className="rounded-md p-1 text-muted hover:bg-white/10"
+          >
+            <ChevronUp size={13} />
+          </button>
           <button
             onClick={() => setPinned((v) => !v)}
             title={pinned ? "已固定在桌面底层（点击取消）" : "固定到桌面底层"}

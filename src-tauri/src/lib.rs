@@ -1,12 +1,12 @@
-use deskpilot_core::cleanup::{self, CleanupError, DuplicateReport, ScanReport};
+use deskpilot_core::cleanup::{self, CleanupError, DuplicateReport, ScanReport, TrashResult};
 use deskpilot_core::collector::{Collector, MetricsSnapshot, SystemInfo};
 use deskpilot_core::files::{
     self, DetectedFile, ImageOptions, ImageResult, RenameOptions, RenamePreview, RenameResult,
     VideoOptions, VideoResult, ZipCompressOptions, ZipExtractResult, ZipResult,
 };
 use deskpilot_core::organizer::{
-    self, BatchResult, BatchSummary, CATEGORIES, CategoryDef, Journal, OrganizerPlan, Rule,
-    ScanFile, UndoResult,
+    self, BatchResult, BatchSummary, CATEGORIES, CategoryDef, ClassifyPreview, ClassifyResult,
+    Journal, OrganizerPlan, Rule, ScanFile, UndoResult,
 };
 use deskpilot_core::process::{ProcessError, ProcessInfo, ProcessKillOutcome, ProcessMonitor};
 use std::path::{Path, PathBuf};
@@ -480,6 +480,32 @@ async fn files_rename_execute(
 }
 
 // ---------------------------------------------------------------------------
+// One-click desktop classification (used by the desktop island)
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+fn organizer_classify_preview() -> ClassifyPreview {
+    organizer::preview_desktop(&organizer::default_desktop_dir())
+}
+
+#[tauri::command]
+fn organizer_classify_execute(
+    skip_paths: Option<Vec<String>>,
+    state: State<'_, AppState>,
+) -> Result<ClassifyResult, String> {
+    let _gate = state
+        .organizer
+        .gate
+        .lock()
+        .expect("organizer gate poisoned");
+    let paths = &state.organizer.paths;
+    let desktop = organizer::default_desktop_dir();
+    let journal = open_journal(paths)?;
+    organizer::classify_desktop(&desktop, &journal, &skip_paths.unwrap_or_default())
+        .map_err(|e| e.to_string())
+}
+
+// ---------------------------------------------------------------------------
 // Disk cleanup commands
 // ---------------------------------------------------------------------------
 
@@ -512,6 +538,18 @@ fn cleanup_reveal(path: String) -> Result<(), String> {
     cleanup::reveal_in_dir(Path::new(&path)).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn cleanup_trash(paths: Vec<String>, state: State<'_, AppState>) -> Result<TrashResult, String> {
+    let _gate = state
+        .organizer
+        .gate
+        .lock()
+        .expect("organizer gate poisoned");
+    let paths_ref = &state.organizer.paths;
+    let journal = open_journal(paths_ref)?;
+    cleanup::trash_files(&paths, &journal, &paths_ref.quarantine_dir).map_err(|e| e.to_string())
+}
+
 // ---------------------------------------------------------------------------
 // Floating (transparent, borderless, desktop-pinned) dashboard window
 // ---------------------------------------------------------------------------
@@ -540,7 +578,8 @@ async fn dashboard_float_open(
     )
     .title("DeskPilot 悬浮仪表盘")
     .inner_size(w, h)
-    .min_inner_size(360.0, 240.0)
+    // Small enough for the collapsed "island" capsule (260x44).
+    .min_inner_size(220.0, 40.0)
     .decorations(false)
     .transparent(true)
     .shadow(false)
@@ -574,6 +613,124 @@ fn dashboard_float_set_pinned(pinned: bool, app: AppHandle) -> Result<(), String
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// Desktop island window: transparent, borderless, always-on-top, shows the
+// desktop files grouped by category with vertical paging.
+// ---------------------------------------------------------------------------
+
+const ISLAND_LABEL: &str = "desktop-island";
+
+#[tauri::command]
+async fn island_open(app: AppHandle) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window(ISLAND_LABEL) {
+        let _ = win.show();
+        let _ = win.set_focus();
+        return Ok(());
+    }
+    // Position near the bottom-right corner of the primary monitor's work area.
+    let (x, y) = app
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .map(|m| {
+            let scale = m.scale_factor();
+            let wa = m.work_area();
+            let w = wa.size.width as f64 / scale;
+            let h = wa.size.height as f64 / scale;
+            let px = wa.position.x as f64 / scale;
+            let py = wa.position.y as f64 / scale;
+            (px + w - 380.0, py + h - 560.0)
+        })
+        .unwrap_or((960.0, 400.0));
+
+    let win = tauri::WebviewWindowBuilder::new(
+        &app,
+        ISLAND_LABEL,
+        tauri::WebviewUrl::App("index.html?island=1".into()),
+    )
+    .title("DeskPilot 桌面整理")
+    .inner_size(360.0, 520.0)
+    .min_inner_size(280.0, 280.0)
+    .position(x.max(0.0), y.max(0.0))
+    .decorations(false)
+    .transparent(true)
+    .shadow(false)
+    .no_redirection_bitmap(true)
+    .skip_taskbar(true)
+    .always_on_top(true)
+    .resizable(true)
+    .visible(false)
+    .build()
+    .map_err(|e| e.to_string())?;
+    let _ = win.show();
+    Ok(())
+}
+
+#[tauri::command]
+fn island_close(app: AppHandle) {
+    if let Some(win) = app.get_webview_window(ISLAND_LABEL) {
+        let _ = win.close();
+    }
+}
+
+#[tauri::command]
+fn island_set_on_top(on_top: bool, app: AppHandle) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window(ISLAND_LABEL) {
+        win.set_always_on_top(on_top).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn island_set_size(width: f64, height: f64, app: AppHandle) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window(ISLAND_LABEL) {
+        win.set_size(tauri::LogicalSize::new(
+            width.clamp(260.0, 900.0),
+            height.clamp(280.0, 1200.0),
+        ))
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Move dropped files into `<desktop>/<label>/` (journaled, undoable).
+#[tauri::command]
+fn organizer_import_paths(
+    paths: Vec<String>,
+    state: State<'_, AppState>,
+) -> Result<ClassifyResult, String> {
+    let _gate = state
+        .organizer
+        .gate
+        .lock()
+        .expect("organizer gate poisoned");
+    let paths_ref = &state.organizer.paths;
+    let desktop = organizer::default_desktop_dir();
+    let journal = open_journal(paths_ref)?;
+    organizer::classify::import_paths(&desktop, &paths, &journal).map_err(|e| e.to_string())
+}
+
+/// Open a file with its default application (or open a folder).
+#[tauri::command]
+fn open_path(path: String, app: AppHandle) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let p = PathBuf::from(&path);
+    if !p.exists() {
+        return Err("文件不存在".into());
+    }
+    app.opener()
+        .open_path(path, None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn reveal_path(path: String, app: AppHandle) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .reveal_item_in_dir(Path::new(&path))
+        .map_err(|e| e.to_string())
+}
+
 fn show_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.show();
@@ -585,8 +742,10 @@ fn show_window(app: &AppHandle) {
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "显示 DeskPilot", true, None::<&str>)?;
     let hide = MenuItem::with_id(app, "hide", "隐藏到托盘", true, None::<&str>)?;
+    let float = MenuItem::with_id(app, "float", "悬浮仪表盘", true, None::<&str>)?;
+    let island = MenuItem::with_id(app, "island", "桌面整理悬浮窗", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &hide, &quit])?;
+    let menu = Menu::with_items(app, &[&show, &hide, &float, &island, &quit])?;
 
     TrayIconBuilder::with_id("deskpilot-tray")
         .icon(app.default_window_icon().cloned().expect("missing icon"))
@@ -599,6 +758,18 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 if let Some(win) = app.get_webview_window("main") {
                     let _ = win.hide();
                 }
+            }
+            "float" => {
+                let handle = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = dashboard_float_open(None, None, None, None, handle).await;
+                });
+            }
+            "island" => {
+                let handle = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = island_open(handle).await;
+                });
             }
             "quit" => {
                 if let Some(state) = app.try_state::<AppState>() {
@@ -641,7 +812,8 @@ pub fn run() {
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .skip_initial_state(FLOAT_LABEL)
-                .with_denylist(&[FLOAT_LABEL])
+                .skip_initial_state(ISLAND_LABEL)
+                .with_denylist(&[FLOAT_LABEL, ISLAND_LABEL])
                 .build(),
         )
         .plugin(tauri_plugin_store::Builder::default().build())
@@ -745,12 +917,22 @@ pub fn run() {
             files_zip_extract,
             files_rename_preview,
             files_rename_execute,
+            organizer_classify_preview,
+            organizer_classify_execute,
             cleanup_scan,
             cleanup_find_duplicates,
             cleanup_reveal,
+            cleanup_trash,
             dashboard_float_open,
             dashboard_float_close,
             dashboard_float_set_pinned,
+            island_open,
+            island_close,
+            island_set_on_top,
+            island_set_size,
+            organizer_import_paths,
+            open_path,
+            reveal_path,
         ])
         .run(tauri::generate_context!())
         .expect("error while running DeskPilot");

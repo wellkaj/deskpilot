@@ -491,3 +491,56 @@ export const dashboardFloat = {
   setPinned: (pinned: boolean) =>
     invoke<void>("dashboard_float_set_pinned", { pinned }),
 };
+
+// ---------------------------------------------------------------------------
+// Desktop island (v0.6): one-click classification + floating category window
+// ---------------------------------------------------------------------------
+
+export type CategoryGroup = {
+  id: string;
+  label: string;
+  files: ScanFile[];
+  to_move: number;
+};
+
+export type ClassifyPreview = {
+  desktop: string;
+  scanned: number;
+  to_move: number;
+  groups: CategoryGroup[];
+};
+
+export type ClassifyResult = {
+  batch_id: string;
+  moved: number;
+  failed: number;
+  skipped: number;
+};
+
+export const island = {
+  open: () => invoke<void>("island_open"),
+  close: () => invoke<void>("island_close"),
+  setOnTop: (onTop: boolean) => invoke<void>("island_set_on_top", { onTop }),
+  setSize: (width: number, height: number) =>
+    invoke<void>("island_set_size", { width, height }),
+  classifyPreview: () => invoke<ClassifyPreview>("organizer_classify_preview"),
+  classifyExecute: (skipPaths?: string[]) =>
+    invoke<ClassifyResult>("organizer_classify_execute", {
+      skipPaths: skipPaths ?? null,
+    }),
+  importPaths: (paths: string[]) =>
+    invoke<ClassifyResult>("organizer_import_paths", { paths }),
+  openPath: (path: string) => invoke<void>("open_path", { path }),
+  revealPath: (path: string) => invoke<void>("reveal_path", { path }),
+};
+
+export const cleanupTrash = (paths: string[]) =>
+  invoke<TrashResult>("cleanup_trash", { paths });
+
+export type TrashResult = {
+  batch_id: string;
+  moved: number;
+  failed: number;
+  freed_bytes: number;
+  errors: string[];
+};
