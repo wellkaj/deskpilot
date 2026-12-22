@@ -747,7 +747,7 @@ const PILL_LABEL: &str = "island-pill";
 const PILL_COLLAPSED_W: f64 = 360.0;
 const PILL_COLLAPSED_H: f64 = 56.0;
 
-/// Top-center geometry of the primary monitor's work area (logical pixels).
+/// Top-right geometry of the primary monitor's work area (logical pixels).
 fn pill_position(app: &AppHandle, width: f64) -> (f64, f64) {
     if let Ok(Some(m)) = app.primary_monitor() {
         let s = m.scale_factor();
@@ -755,10 +755,11 @@ fn pill_position(app: &AppHandle, width: f64) -> (f64, f64) {
         let left = wa.position.x as f64 / s;
         let top = wa.position.y as f64 / s;
         let w = wa.size.width as f64 / s;
-        let x = left + (w - width) / 2.0;
-        return (x.max(0.0), (top + 6.0).max(0.0));
+        // Fixed to the top-right corner with a small margin.
+        let x = left + w - width - 12.0;
+        return (x.max(left), (top + 8.0).max(0.0));
     }
-    (600.0, 6.0)
+    (900.0, 8.0)
 }
 
 fn create_pill(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
@@ -841,9 +842,12 @@ fn spawn_pill_monitor(app: &AppHandle) {
                 let Some(main) = handle.get_webview_window("main") else {
                     continue;
                 };
-                // Only when minimized: hiding to the tray stays quiet.
+                // Show the pill whenever the main window is not on screen:
+                // closed (hidden to tray) or minimized. Hide it again as soon
+                // as the main window is visible.
                 let minimized = main.is_minimized().unwrap_or(false);
-                let should_show = minimized;
+                let visible = main.is_visible().unwrap_or(true);
+                let should_show = minimized || !visible;
                 let dismissed = handle
                     .try_state::<AppState>()
                     .map(|s| s.pill_dismissed.load(Ordering::SeqCst))

@@ -178,6 +178,8 @@ export type ScanFile = {
   modified: number;
   created: number;
   has_rule: boolean;
+  /** Shell icon as a PNG data URL, when available. */
+  icon?: string | null;
 };
 
 export type PlanRow = {

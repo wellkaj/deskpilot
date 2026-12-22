@@ -113,6 +113,7 @@ pub fn preview_desktop(desktop: &Path) -> ClassifyPreview {
                 modified: to_unix(modified),
                 created: to_unix(created),
                 has_rule: category != "other",
+                icon: crate::shell_icon::file_icon_data_url(&path),
             });
         }
     }

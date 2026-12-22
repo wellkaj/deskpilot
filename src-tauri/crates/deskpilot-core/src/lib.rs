@@ -8,6 +8,7 @@ pub mod collector;
 pub mod files;
 pub mod organizer;
 pub mod process;
+pub mod shell_icon;
 
 pub use collector::{MetricsSnapshot, SystemInfo};
 pub use organizer::{

@@ -724,7 +724,7 @@ dependencies = [
 
 [[package]]
 name = "deskpilot"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "deskpilot-core",
  "serde",
@@ -747,8 +747,9 @@ dependencies = [
 
 [[package]]
 name = "deskpilot-core"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
+ "base64 0.23.1",
  "chrono",
  "image",
  "regex",

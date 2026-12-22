@@ -34,6 +34,8 @@ const CATEGORY_ICON: Record<string, typeof ImageIcon> = {
   videos: Film,
   audio: Music,
   archives: Archive,
+  programs: Package,
+  shortcuts: Sparkles,
   installers: Package,
   code: Code,
   fonts: Type,
@@ -308,7 +310,7 @@ export function DesktopIsland() {
             <span className="text-[11px] opacity-70">把文件拖到这里，会自动移入对应分类文件夹</span>
           </div>
         ) : (
-          <div className="grid h-full grid-cols-3 content-start gap-x-1 gap-y-2 overflow-hidden sm:grid-cols-4">
+          <div className="grid w-full auto-rows-max grid-cols-4 justify-start gap-x-1.5 gap-y-2.5 content-start items-start">
             {visible.map((t) => (
               <FileTile
                 key={t.file.path}
@@ -362,9 +364,14 @@ export function DesktopIsland() {
                     setPage(0);
                   }}
                   title={`${g.label} · ${g.files.length} 个`}
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/10 hover:bg-white/20"
+                  className={`flex h-7 shrink-0 items-center gap-1 rounded-full border px-2 text-[10px] ${
+                    query === g.label
+                      ? "border-accent/60 bg-accent/20 text-accent"
+                      : "border-white/15 bg-white/10 hover:bg-white/20"
+                  }`}
                 >
-                  <Icon size={12} className="text-accent" />
+                  <Icon size={11} className="text-accent" />
+                  <span>{g.label}</span>
                 </button>
               );
             })}
@@ -403,19 +410,31 @@ function FileTile({
   onRemove: () => void;
 }) {
   const Icon = CATEGORY_ICON[tile.groupId] ?? FolderOpen;
+  const [imgFailed, setImgFailed] = useState(false);
+  const showIcon = Boolean(tile.file.icon) && !imgFailed;
   return (
-    <div className="group relative flex min-w-0 flex-col items-center gap-1 rounded-xl px-1 py-1.5 hover:bg-white/10">
+    <div className="group relative flex min-w-0 flex-col items-start gap-1 rounded-xl px-1 py-1.5 hover:bg-white/10">
       <button
         onClick={onOpen}
         title={`${tile.file.name} · ${fmtBytes(tile.file.size)}`}
-        className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-gradient-to-br from-white/20 to-white/5 text-accent shadow-inner transition-transform hover:scale-105"
+        className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl border border-white/15 bg-gradient-to-br from-white/20 to-white/5 text-accent shadow-inner transition-transform hover:scale-105"
       >
-        <Icon size={18} />
+        {showIcon ? (
+          <img
+            src={tile.file.icon ?? undefined}
+            alt=""
+            className="h-8 w-8 object-contain"
+            draggable={false}
+            onError={() => setImgFailed(true)}
+          />
+        ) : (
+          <Icon size={18} />
+        )}
       </button>
       <button
         onClick={onOpen}
         title={tile.file.path}
-        className="w-full truncate text-center text-[10px] leading-tight text-fg/90 hover:text-accent"
+        className="w-full truncate text-left text-[10px] leading-tight text-fg/90 hover:text-accent"
       >
         {tile.file.name}
       </button>

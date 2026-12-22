@@ -53,9 +53,19 @@ pub const CATEGORIES: &[CategoryDef] = &[
         exts: &["zip", "rar", "7z", "tar", "gz", "bz2", "xz", "tgz"],
     },
     CategoryDef {
+        id: "programs",
+        label: "程序",
+        exts: &["exe", "com", "bat", "cmd", "ps1"],
+    },
+    CategoryDef {
+        id: "shortcuts",
+        label: "快捷方式",
+        exts: &["lnk", "url"],
+    },
+    CategoryDef {
         id: "installers",
         label: "安装包",
-        exts: &["exe", "msi", "msix", "appx", "apk", "dmg", "deb", "rpm"],
+        exts: &["msi", "msix", "appx", "apk", "dmg", "deb", "rpm"],
     },
     CategoryDef {
         id: "code",
@@ -119,6 +129,9 @@ mod tests {
         assert_eq!(category_of(".jpg"), "images");
         assert_eq!(category_of("pdf"), "documents");
         assert_eq!(category_of("rs"), "code");
+        assert_eq!(category_of("exe"), "programs");
+        assert_eq!(category_of("lnk"), "shortcuts");
+        assert_eq!(category_of("msi"), "installers");
         assert_eq!(category_of("unknown-ext"), "other");
         assert_eq!(label_of("images"), "图片");
     }

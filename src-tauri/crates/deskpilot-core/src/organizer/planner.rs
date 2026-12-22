@@ -22,6 +22,9 @@ pub struct ScanFile {
     pub modified: i64,
     pub created: i64,
     pub has_rule: bool,
+    /// Shell icon as a PNG data URL (populated by the organizer preview).
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -118,6 +121,7 @@ pub fn scan_desktop(desktop: &Path, rules: &[Rule]) -> Vec<ScanFile> {
             modified: to_unix(facts.modified),
             created: to_unix(facts.created),
             has_rule,
+            icon: None,
         });
     }
     out.sort_by_key(|f| f.name.to_lowercase());

@@ -117,7 +117,7 @@ export function SettingsPage() {
       <section className="rounded-xl border border-border bg-panel px-4 py-3 text-xs text-muted">
         <div className="flex justify-between py-0.5">
           <span>版本</span>
-          <span className="font-mono">0.7.0</span>
+          <span className="font-mono">0.7.1</span>
         </div>
         <div className="flex justify-between py-0.5">
           <span>许可证</span>
