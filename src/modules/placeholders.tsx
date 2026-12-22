@@ -1,4 +1,4 @@
-import { FolderSync, FileCog } from "lucide-react";
+import { FileCog } from "lucide-react";
 
 function Placeholder({
   icon: Icon,
@@ -6,7 +6,7 @@ function Placeholder({
   desc,
   roadmap,
 }: {
-  icon: typeof FolderSync;
+  icon: typeof FileCog;
   title: string;
   desc: string;
   roadmap: string[];
@@ -30,22 +30,6 @@ function Placeholder({
         <p className="mt-4 text-[11px] text-muted/70">开发中 · 按路线图排期</p>
       </div>
     </div>
-  );
-}
-
-export function OrganizerPage() {
-  return (
-    <Placeholder
-      icon={FolderSync}
-      title="桌面整理"
-      desc="扫描桌面文件，按扩展名、日期、大小自动分类归档。所有操作先预览、可撤销。"
-      roadmap={[
-        "扫描与分类（内置分类 + 自定义规则）",
-        "规则引擎：条件 → 移动 / 重命名 / 归档",
-        "dry-run 预览与一键撤销（操作日志）",
-        "隔离区替代直接删除，默认安全",
-      ]}
-    />
   );
 }
 

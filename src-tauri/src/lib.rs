@@ -1,5 +1,10 @@
 use deskpilot_core::collector::{Collector, MetricsSnapshot, SystemInfo};
+use deskpilot_core::organizer::{
+    self, BatchResult, BatchSummary, CATEGORIES, CategoryDef, Journal, OrganizerPlan, Rule,
+    ScanFile, UndoResult,
+};
 use deskpilot_core::process::{ProcessError, ProcessInfo, ProcessKillOutcome, ProcessMonitor};
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
@@ -10,12 +15,44 @@ use tauri_plugin_autostart::ManagerExt;
 
 const DEFAULT_POLL_MS: u64 = 1500;
 
+struct OrganizerPaths {
+    data_dir: PathBuf,
+    rules_file: PathBuf,
+    journal_db: PathBuf,
+    quarantine_dir: PathBuf,
+}
+
+impl OrganizerPaths {
+    fn from_app(app: &tauri::AppHandle) -> Self {
+        let data_dir = app
+            .path()
+            .app_local_data_dir()
+            .unwrap_or_else(|_| std::env::temp_dir().join("DeskPilot"));
+        let rules_file = data_dir.join("organizer-rules.json");
+        let journal_db = data_dir.join("organizer-journal.db");
+        let quarantine_dir = data_dir.join("Trash");
+        Self {
+            data_dir,
+            rules_file,
+            journal_db,
+            quarantine_dir,
+        }
+    }
+}
+
+struct OrganizerState {
+    paths: OrganizerPaths,
+    /// Serialises organize/undo/rule mutations.
+    gate: Mutex<()>,
+}
+
 struct AppState {
     collector: Mutex<Collector>,
     processes: Mutex<ProcessMonitor>,
     poll_ms: AtomicU64,
     sys_info: SystemInfo,
     quitting: AtomicBool,
+    organizer: OrganizerState,
 }
 
 #[tauri::command]
@@ -101,6 +138,172 @@ fn show_main_window(app: AppHandle) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// DeskOrganizer commands
+// ---------------------------------------------------------------------------
+
+#[derive(serde::Serialize)]
+struct OrganizerOverview {
+    desktop_dir: String,
+    data_dir: String,
+    quarantine_dir: String,
+    scanned: usize,
+    matched: usize,
+    rules_enabled: usize,
+    rules_total: usize,
+    unfinished_batches: usize,
+}
+
+fn open_journal(paths: &OrganizerPaths) -> Result<Journal, String> {
+    Journal::open(&paths.journal_db).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn organizer_overview(state: State<'_, AppState>) -> Result<OrganizerOverview, String> {
+    let paths = &state.organizer.paths;
+    let desktop = organizer::default_desktop_dir();
+    let rules = organizer::load_rules(&paths.rules_file);
+    let plan = organizer::planner::plan(&desktop, &rules, &paths.quarantine_dir)
+        .map_err(|e| e.to_string())?;
+    let journal = open_journal(paths)?;
+    let unfinished = journal
+        .unfinished_batches()
+        .map_err(|e| e.to_string())?
+        .len();
+    Ok(OrganizerOverview {
+        desktop_dir: desktop.to_string_lossy().into_owned(),
+        data_dir: paths.data_dir.to_string_lossy().into_owned(),
+        quarantine_dir: paths.quarantine_dir.to_string_lossy().into_owned(),
+        scanned: plan.scanned,
+        matched: plan.matched,
+        rules_enabled: rules.iter().filter(|r| r.enabled).count(),
+        rules_total: rules.len(),
+        unfinished_batches: unfinished,
+    })
+}
+
+#[tauri::command]
+fn organizer_categories() -> &'static [CategoryDef] {
+    CATEGORIES
+}
+
+#[tauri::command]
+fn organizer_scan(state: State<'_, AppState>) -> Result<Vec<ScanFile>, String> {
+    let paths = &state.organizer.paths;
+    let desktop = organizer::default_desktop_dir();
+    let rules = organizer::load_rules(&paths.rules_file);
+    Ok(organizer::planner::scan_desktop(&desktop, &rules))
+}
+
+#[tauri::command]
+fn organizer_list_rules(state: State<'_, AppState>) -> Result<Vec<Rule>, String> {
+    Ok(organizer::load_rules(&state.organizer.paths.rules_file))
+}
+
+#[tauri::command]
+fn organizer_save_rules(rules: Vec<Rule>, state: State<'_, AppState>) -> Result<(), String> {
+    let _gate = state
+        .organizer
+        .gate
+        .lock()
+        .expect("organizer gate poisoned");
+    organizer::validate_rules(&rules)?;
+    organizer::save_rules(&state.organizer.paths.rules_file, &rules).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn organizer_reset_rules(state: State<'_, AppState>) -> Result<Vec<Rule>, String> {
+    let _gate = state
+        .organizer
+        .gate
+        .lock()
+        .expect("organizer gate poisoned");
+    let rules = organizer::default_rules();
+    organizer::save_rules(&state.organizer.paths.rules_file, &rules).map_err(|e| e.to_string())?;
+    Ok(rules)
+}
+
+#[tauri::command]
+fn organizer_plan(state: State<'_, AppState>) -> Result<OrganizerPlan, String> {
+    let paths = &state.organizer.paths;
+    let desktop = organizer::default_desktop_dir();
+    let rules = organizer::load_rules(&paths.rules_file);
+    organizer::planner::plan(&desktop, &rules, &paths.quarantine_dir).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn organizer_execute(state: State<'_, AppState>) -> Result<BatchResult, String> {
+    let _gate = state
+        .organizer
+        .gate
+        .lock()
+        .expect("organizer gate poisoned");
+    let paths = &state.organizer.paths;
+    let desktop = organizer::default_desktop_dir();
+    let rules = organizer::load_rules(&paths.rules_file);
+    let plan = organizer::planner::plan(&desktop, &rules, &paths.quarantine_dir)
+        .map_err(|e| e.to_string())?;
+    if plan.rows.is_empty() {
+        return Err("没有可整理的桌面文件".into());
+    }
+    let journal = open_journal(paths)?;
+    organizer::executor::execute(&plan, &journal, &paths.quarantine_dir).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn organizer_history(state: State<'_, AppState>) -> Result<Vec<BatchSummary>, String> {
+    let journal = open_journal(&state.organizer.paths)?;
+    let batches = journal.list_batches(50).map_err(|e| e.to_string())?;
+    Ok(batches
+        .into_iter()
+        .map(|batch| {
+            let can_undo = batch.status != "undone";
+            BatchSummary { batch, can_undo }
+        })
+        .collect())
+}
+
+#[tauri::command]
+fn organizer_batch_ops(
+    batch_id: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<deskpilot_core::organizer::OpRecord>, String> {
+    let journal = open_journal(&state.organizer.paths)?;
+    journal.list_ops(&batch_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn organizer_undo(batch_id: String, state: State<'_, AppState>) -> Result<UndoResult, String> {
+    let _gate = state
+        .organizer
+        .gate
+        .lock()
+        .expect("organizer gate poisoned");
+    let journal = open_journal(&state.organizer.paths)?;
+    organizer::executor::undo(&journal, &batch_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn organizer_export_rules(path: String, state: State<'_, AppState>) -> Result<(), String> {
+    let rules = organizer::load_rules(&state.organizer.paths.rules_file);
+    organizer::save_rules(Path::new(&path), &rules).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn organizer_import_rules(path: String, state: State<'_, AppState>) -> Result<Vec<Rule>, String> {
+    let _gate = state
+        .organizer
+        .gate
+        .lock()
+        .expect("organizer gate poisoned");
+    let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let rules: Vec<Rule> =
+        serde_json::from_str(&text).map_err(|e| format!("规则文件格式错误: {e}"))?;
+    organizer::validate_rules(&rules)?;
+    organizer::save_rules(&state.organizer.paths.rules_file, &rules).map_err(|e| e.to_string())?;
+    Ok(rules)
+}
+
 fn show_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.show();
@@ -173,12 +376,17 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
             let sys_info = SystemInfo::collect();
+            let organizer_paths = OrganizerPaths::from_app(app.handle());
             app.manage(AppState {
                 collector: Mutex::new(Collector::new()),
                 processes: Mutex::new(ProcessMonitor::new()),
                 poll_ms: AtomicU64::new(DEFAULT_POLL_MS),
                 sys_info,
                 quitting: AtomicBool::new(false),
+                organizer: OrganizerState {
+                    paths: organizer_paths,
+                    gate: Mutex::new(()),
+                },
             });
 
             build_tray(app.handle())?;
@@ -190,7 +398,18 @@ pub fn run() {
                 .spawn(move || {
                     loop {
                         let ms = handle.state::<AppState>().poll_ms.load(Ordering::Relaxed);
-                        std::thread::sleep(Duration::from_millis(ms));
+                        // Hidden/inactive sampling (5x slower) while the main
+                        // window is not visible; uses the same lock-free path.
+                        let visible = handle
+                            .get_webview_window("main")
+                            .and_then(|w| w.is_visible().ok())
+                            .unwrap_or(true);
+                        let delay = if visible {
+                            Duration::from_millis(ms)
+                        } else {
+                            Duration::from_millis((ms * 5).min(30_000))
+                        };
+                        std::thread::sleep(delay);
                         let snapshot = {
                             let state = handle.state::<AppState>();
                             let mut collector =
@@ -229,6 +448,19 @@ pub fn run() {
             set_autostart,
             hide_to_tray,
             show_main_window,
+            organizer_overview,
+            organizer_categories,
+            organizer_scan,
+            organizer_list_rules,
+            organizer_save_rules,
+            organizer_reset_rules,
+            organizer_plan,
+            organizer_execute,
+            organizer_history,
+            organizer_batch_ops,
+            organizer_undo,
+            organizer_export_rules,
+            organizer_import_rules,
         ])
         .run(tauri::generate_context!())
         .expect("error while running DeskPilot");

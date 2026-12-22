@@ -59,13 +59,20 @@ Rust 工具链位于 `~/.cargo/bin`（rustup stable + MSVC Build Tools + Windows
 6. 外部组件（ffmpeg/7z）下载必须校验 sha256；仅从 Rust 侧 `Command` 启动子进程，Windows 下加 `CREATE_NO_WINDOW`，不开放 shell 插件。
 7. ffmpeg 只分发 LGPL 构建；`THIRD-PARTY-NOTICES` 需随包声明。
 
+## 桌面整理模块（已实现）
+
+- 代码：`src-tauri/crates/deskpilot-core/src/organizer/`（`categories / rules / planner / journal / executor / mod`）
+- 数据文件（`%LOCALAPPDATA%\com.deskpilot.app\`）：`organizer-rules.json`、`organizer-journal.db`（WAL）、`Trash/<batchId>/`
+- 测试辅助：环境变量 `DESKPILOT_DESKTOP` 可把“桌面”指向沙箱目录（开发/验收用），未设置时用 `%USERPROFILE%\Desktop`
+- 关键不变量已由单测覆盖：dry-run 不动文件、规划与执行一致性、冲突改名、`..`/盘符根/系统目录拒绝、先 journal 后动文件、崩溃未完成批次可回滚、隔离区可恢复、撤销跳过被改文件、撤销不覆盖新建同名文件
+
 ## 当前进度（2026-12-22）
 
 - [x] 仓库初始化：MIT LICENSE、.gitignore、Tauri 2 + React 19 + Tailwind v4 脚手架、Rust workspace
 - [x] `deskpilot-core`：collector（CPU/内存/磁盘/网络 + SystemInfo）、process（列表/保护/温和关闭 WM_CLOSE/强制结束/CSV），6 个单测通过
 - [x] Tauri 宿主：单实例、托盘（显示/隐藏/退出）、关闭到托盘、自启、通知、窗口状态、`metrics:tick` 推送、全部 commands
 - [x] 前端：仪表盘（CPU/内存/网络曲线 + 磁盘/系统信息/时钟卡片）、进程管理页（虚拟列表、搜索、排序、分组、安全结束确认框、CSV 导出）、设置页（采样间隔/自启/通知测试）、占位页
-- [ ] 桌面整理（下一步，v0.3）：规则 Schema、dry-run、journal、隔离区、撤销
+- [x] 桌面整理 v0.3：扫描分类、规则引擎（JSON + 可视化编辑）、dry-run、journal/隔离区/撤销、规则导入导出（28 个 core 测试通过）
 - [ ] 文件工具（v0.4）：任务队列、图片转换、ZIP、批量重命名
 - [ ] 仪表盘拖拽布局（react-grid-layout v3 API：`useContainerWidth` + `GridLayout`，见 docs/PLAN.md）
 - [ ] 迷你悬浮窗、多 profile、主题、i18n

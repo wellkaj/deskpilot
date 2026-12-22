@@ -4,7 +4,12 @@
 //! Tauri runtime and reused by a future CLI.
 
 pub mod collector;
+pub mod organizer;
 pub mod process;
 
 pub use collector::{MetricsSnapshot, SystemInfo};
+pub use organizer::{
+    Action, Batch, BatchResult, Condition, Field, Journal, MatchMode, Op, OrganizerError,
+    OrganizerPlan, PlanKind, PlanRow, Rule, ScanFile, UndoResult,
+};
 pub use process::{ProcessError, ProcessInfo, ProcessKillOutcome};

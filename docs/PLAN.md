@@ -116,9 +116,10 @@ CREATE TABLE ops(id INTEGER PRIMARY KEY, batch_id TEXT, seq INTEGER,
 
 ## 6. 实施进度
 
-- [x] v0.1-a：仓库基建（MIT、.gitignore、AGENTS.md、README、CI 模板）+ Rust workspace + `deskpilot-core` collector/process + Tauri 宿主（托盘/单实例/自启/通知/窗口状态/采样线程）+ 前端仪表盘/进程页/设置页
-- [ ] v0.1-b：父进程树、启动项查看、隐藏降频、通知接入任务完成事件、发布 v0.1.0
+- [x] v0.1：仓库基建 + Rust workspace + `deskpilot-core` collector/process + Tauri 宿主（托盘/单实例/自启/通知/窗口状态/采样线程）+ 前端仪表盘/进程页/设置页（已由用户验收）
+- [x] v0.3：DeskOrganizer（SQLite journal、规则引擎、dry-run、隔离区、撤销、规则导入导出）——`organizer/` 模块 22 个单测 + 前端页面
+  - 实现落点：`organizer/{categories,rules,planner,journal,executor,mod}.rs`；隐藏到托盘后采样降频 5 倍
+  - 与设计差异：内置规则在规划时按“展开后的实际动作”执行（如 rename 后 move 合并为最终目标路径），journal 只记录真实文件系统操作
 - [ ] v0.2：RGL 拖拽布局持久化、迷你悬浮窗、温度/GPU 卡片
-- [ ] v0.3：DeskOrganizer（SQLite、规则引擎、dry-run、隔离区、journal、撤销）
 - [ ] v0.4：FileTools（任务队列、图片转换、ZIP、批量重命名）
 - [ ] v0.5+：规则包、重复文件、大文件分析、组件下载器、音视频、i18n、自动更新
