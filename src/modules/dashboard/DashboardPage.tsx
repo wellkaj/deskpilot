@@ -1,277 +1,122 @@
-import { Cpu, MemoryStick, HardDrive, Network, Activity, Info, Clock } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { GridLayout, useContainerWidth, verticalCompactor } from "react-grid-layout";
+import "react-grid-layout/css/styles.css";
+import "react-resizable/css/styles.css";
+import { useEffect, useMemo, useRef } from "react";
+import { LayoutDashboard, Pin, RotateCcw } from "lucide-react";
+import {
+  DEFAULT_LAYOUT,
+  normalizeLayout,
+  useDashboard,
+  type LayoutItem,
+  type WidgetId,
+} from "./layoutStore";
+import {
+  ClockCard,
+  CpuCard,
+  DiskCard,
+  MemCard,
+  NetCard,
+  SysInfoCard,
+} from "./widgets";
 import { useApp } from "../../stores/app";
-import { Sparkline } from "../../components/Sparkline";
-import { fmtBytes, fmtPercent, fmtRate } from "../../lib/format";
+import { dashboardFloat } from "../../lib/ipc";
 
-const C_CPU = "#4f8cff";
-const C_MEM = "#a78bfa";
-const C_RX = "#34d399";
-const C_TX = "#f59e0b";
-
-function Card({
-  title,
-  icon: Icon,
-  right,
-  children,
-  className = "",
-}: {
-  title: string;
-  icon: typeof Cpu;
-  right?: React.ReactNode;
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <section
-      className={`flex h-full flex-col overflow-hidden rounded-xl border border-border bg-panel ${className}`}
-    >
-      <header className="flex items-center justify-between border-b border-border/70 px-3 py-2">
-        <div className="flex items-center gap-2 text-xs font-medium tracking-wide text-muted">
-          <Icon size={14} />
-          {title}
-        </div>
-        {right}
-      </header>
-      <div className="min-h-0 flex-1 p-3">{children}</div>
-    </section>
-  );
-}
+const WIDGET_COMPONENTS: Record<WidgetId, () => React.ReactNode> = {
+  cpu: () => <CpuCard />,
+  mem: () => <MemCard />,
+  net: () => <NetCard />,
+  disk: () => <DiskCard />,
+  sysinfo: () => <SysInfoCard />,
+  clock: () => <ClockCard />,
+};
 
 export function DashboardPage() {
+  const layout = useDashboard((s) => s.layout);
+  const loaded = useDashboard((s) => s.loaded);
+  const setLayout = useDashboard((s) => s.setLayout);
+  const resetLayout = useDashboard((s) => s.resetLayout);
+  const loadLayout = useDashboard((s) => s.loadLayout);
+  const saveLayout = useDashboard((s) => s.saveLayout);
+  const { containerRef, width, mounted } = useContainerWidth({ initialWidth: 900 });
+  const saveTimer = useRef<number | null>(null);
+  const pushToast = useApp((s) => s.pushToast);
+
+  useEffect(() => {
+    void loadLayout();
+  }, [loadLayout]);
+
+  const handleLayoutChange = (next: readonly LayoutItem[]) => {
+    const clean = normalizeLayout(next);
+    setLayout(clean);
+    // Debounce persistence while dragging/resizing.
+    if (saveTimer.current) window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => {
+      void saveLayout(clean);
+    }, 400);
+  };
+
+  const widgets = useMemo(() => layout, [layout]);
+
+  async function openFloat() {
+    try {
+      await dashboardFloat.open({ width: 640, height: 440 });
+      pushToast("success", "已打开悬浮仪表盘（透明无边框，固定在最底层）");
+    } catch (e) {
+      pushToast("error", `打开悬浮仪表盘失败: ${String(e)}`);
+    }
+  }
+
   return (
-    <div className="mx-auto flex max-w-[1200px] flex-col gap-3 p-4">
-      <div className="grid grid-cols-2 gap-3">
-        <CpuCard />
-        <MemCard />
+    <div className="flex h-full flex-col">
+      <div className="flex items-center gap-2 border-b border-border px-4 py-2.5">
+        <LayoutDashboard size={16} className="text-accent" />
+        <h1 className="text-sm font-semibold">仪表盘</h1>
+        <span className="text-[11px] text-muted">
+          拖动卡片标题栏调整位置，拖动右下角调整大小，布局自动保存
+        </span>
+        <div className="ml-auto flex items-center gap-2">
+          <button
+            onClick={resetLayout}
+            className="flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-xs text-muted hover:bg-panel-2 hover:text-fg"
+          >
+            <RotateCcw size={12} />
+            重置布局
+          </button>
+          <button
+            onClick={() => void openFloat()}
+            className="flex items-center gap-1 rounded-lg border border-accent/50 bg-accent/10 px-2.5 py-1.5 text-xs text-accent hover:bg-accent/20"
+          >
+            <Pin size={12} />
+            固定到桌面（悬浮窗）
+          </button>
+        </div>
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        <NetCard />
-        <DiskCard />
-      </div>
-      <div className="grid grid-cols-2 gap-3">
-        <SysInfoCard />
-        <ClockCard />
+
+      <div ref={containerRef} className="min-h-0 flex-1 overflow-auto p-3">
+        {!loaded ? (
+          <div className="text-xs text-muted">加载布局…</div>
+        ) : (
+          mounted && (
+            <GridLayout
+              width={width}
+              layout={widgets as never}
+              gridConfig={{ cols: 12, rowHeight: 36, margin: [12, 12] }}
+              dragConfig={{ enabled: true, handle: ".widget-handle", cancel: "button, input, select, a" }}
+              resizeConfig={{ enabled: true, handles: ["se"] }}
+              compactor={verticalCompactor}
+              onLayoutChange={handleLayoutChange as never}
+            >
+              {widgets.map((item) => (
+                <div key={item.i} className="min-h-0">
+                  {WIDGET_COMPONENTS[item.i as WidgetId]?.()}
+                </div>
+              ))}
+            </GridLayout>
+          )
+        )}
       </div>
     </div>
   );
 }
 
-function CpuCard() {
-  const m = useApp((s) => s.metrics);
-  const hist = useApp((s) => s.cpuHistory);
-  const ts = useApp((s) => s.historyTs);
-  const pct = m?.cpu.total ?? 0;
-  return (
-    <Card
-      title="CPU"
-      icon={Cpu}
-      right={<span className="text-[11px] text-muted">{m?.cpu.cores ?? "-"} 逻辑核心</span>}
-    >
-      <div className="flex items-baseline gap-2">
-        <span className="font-mono text-2xl font-semibold" style={{ color: C_CPU }}>
-          {m ? fmtPercent(pct, 1) : "--"}
-        </span>
-        <span className="truncate text-xs text-muted">{m?.cpu.brand ?? ""}</span>
-      </div>
-      <div className="mt-2">
-        <Sparkline
-          data={hist}
-          timestamps={ts}
-          color={C_CPU}
-          maxY={100}
-          minMaxY={10}
-          format={(v) => `${v.toFixed(0)}%`}
-          label="CPU 使用率"
-        />
-      </div>
-    </Card>
-  );
-}
-
-function MemCard() {
-  const m = useApp((s) => s.metrics);
-  const hist = useApp((s) => s.memHistory);
-  const ts = useApp((s) => s.historyTs);
-  const used = m?.mem.used ?? 0;
-  const total = m?.mem.total ?? 0;
-  const pct = total ? (used / total) * 100 : 0;
-  return (
-    <Card
-      title="内存"
-      icon={MemoryStick}
-      right={
-        <span className="font-mono text-[11px] text-muted">
-          {m ? `${fmtBytes(used)} / ${fmtBytes(total)}` : "--"}
-        </span>
-      }
-    >
-      <div className="flex items-baseline gap-2">
-        <span className="font-mono text-2xl font-semibold" style={{ color: C_MEM }}>
-          {m ? fmtPercent(pct, 1) : "--"}
-        </span>
-        {m && m.mem.swap_total > 0 && (
-          <span className="text-xs text-muted">
-            虚拟内存 {fmtBytes(m.mem.swap_used)} / {fmtBytes(m.mem.swap_total)}
-          </span>
-        )}
-      </div>
-      <div className="mt-2">
-        <Sparkline
-          data={hist}
-          timestamps={ts}
-          color={C_MEM}
-          maxY={100}
-          minMaxY={10}
-          format={(v) => `${v.toFixed(0)}%`}
-          label="内存使用率"
-        />
-      </div>
-    </Card>
-  );
-}
-
-function NetCard() {
-  const m = useApp((s) => s.metrics);
-  const rx = useApp((s) => s.rxHistory);
-  const tx = useApp((s) => s.txHistory);
-  const ts = useApp((s) => s.historyTs);
-  const peak = useMemo(
-    () => Math.max(1, ...rx.slice(-60), ...tx.slice(-60)),
-    [rx, tx],
-  );
-  return (
-    <Card
-      title="网络"
-      icon={Network}
-      right={
-        <div className="flex gap-3 font-mono text-[11px]">
-          <span style={{ color: C_RX }}>↓ {m ? fmtRate(m.net.rx_rate) : "--"}</span>
-          <span style={{ color: C_TX }}>↑ {m ? fmtRate(m.net.tx_rate) : "--"}</span>
-        </div>
-      }
-    >
-      <Sparkline
-        data={rx}
-        timestamps={ts}
-        color={C_RX}
-        minMaxY={peak}
-        format={(v) => fmtRate(v)}
-        label="网络下载速率"
-        height={160}
-      />
-      <div className="mt-2">
-        <Sparkline
-          data={tx}
-          timestamps={ts}
-          color={C_TX}
-          minMaxY={peak}
-          format={(v) => fmtRate(v)}
-          label="网络上传速率"
-          height={120}
-        />
-      </div>
-      <div className="mt-1 text-[11px] text-muted">
-        累计 ↓ {m ? fmtBytes(m.net.rx_total) : "--"} · ↑{" "}
-        {m ? fmtBytes(m.net.tx_total) : "--"}
-      </div>
-    </Card>
-  );
-}
-
-function DiskCard() {
-  const m = useApp((s) => s.metrics);
-  const disks = m?.disks ?? [];
-  return (
-    <Card title="磁盘" icon={HardDrive}>
-      {disks.length === 0 && (
-        <div className="text-xs text-muted">暂无磁盘数据</div>
-      )}
-      <div className="space-y-2.5">
-        {disks.map((d) => {
-          const pct = d.total ? (d.used / d.total) * 100 : 0;
-          return (
-            <div key={d.mount}>
-              <div className="mb-1 flex items-center justify-between text-xs">
-                <span className="flex items-center gap-2">
-                  <span className="font-mono">{d.mount}</span>
-                  <span className="text-muted">
-                    {d.name} · {d.fs}
-                  </span>
-                </span>
-                <span className="font-mono text-muted">
-                  {fmtBytes(d.used)} / {fmtBytes(d.total)}
-                </span>
-              </div>
-              <div className="h-2 overflow-hidden rounded-full bg-panel-2">
-                <div
-                  className="h-full rounded-full transition-all"
-                  style={{
-                    width: `${Math.min(100, pct)}%`,
-                    background: pct > 90 ? "#ef4444" : pct > 75 ? "#f59e0b" : C_CPU,
-                  }}
-                />
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </Card>
-  );
-}
-
-function SysInfoCard() {
-  const info = useApp((s) => s.sysInfo);
-  if (!info) {
-    return (
-      <Card title="系统信息" icon={Info}>
-        <div className="text-xs text-muted">加载中…</div>
-      </Card>
-    );
-  }
-  return (
-    <Card title="系统信息" icon={Info}>
-      <dl className="grid grid-cols-[80px_1fr] gap-x-2 gap-y-1.5 text-xs">
-        <dt className="text-muted">主机名</dt>
-        <dd className="truncate font-mono">{info.hostname}</dd>
-        <dt className="text-muted">系统</dt>
-        <dd className="truncate">{info.os_name} {info.os_version}</dd>
-        <dt className="text-muted">内核</dt>
-        <dd className="font-mono">{info.kernel}</dd>
-        <dt className="text-muted">处理器</dt>
-        <dd className="truncate">{info.cpu_brand}</dd>
-        <dt className="text-muted">核心数</dt>
-        <dd className="font-mono">{info.logical_cores}</dd>
-        <dt className="text-muted">总内存</dt>
-        <dd className="font-mono">{fmtBytes(info.total_memory)}</dd>
-      </dl>
-    </Card>
-  );
-}
-
-function ClockCard() {
-  const [now, setNow] = useState(() => new Date());
-  const uptime = useApp((s) => s.metrics?.ts ?? 0);
-  useEffect(() => {
-    const t = window.setInterval(() => setNow(new Date()), 1000);
-    return () => window.clearInterval(t);
-  }, []);
-  void uptime;
-  return (
-    <Card title="时钟" icon={Clock} right={<Activity size={12} className="text-accent-2" />}>
-      <div className="flex h-full flex-col items-center justify-center">
-        <div className="font-mono text-4xl font-semibold tracking-wider">
-          {now.toLocaleTimeString("zh-CN", { hour12: false })}
-        </div>
-        <div className="mt-2 text-xs text-muted">
-          {now.toLocaleDateString("zh-CN", {
-            year: "numeric",
-            month: "long",
-            day: "numeric",
-            weekday: "long",
-          })}
-        </div>
-      </div>
-    </Card>
-  );
-}
+export { DEFAULT_LAYOUT };

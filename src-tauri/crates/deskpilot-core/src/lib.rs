@@ -3,6 +3,7 @@
 //! Everything in this crate is plain Rust so it can be unit-tested without a
 //! Tauri runtime and reused by a future CLI.
 
+pub mod cleanup;
 pub mod collector;
 pub mod files;
 pub mod organizer;

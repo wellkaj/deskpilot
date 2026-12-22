@@ -125,6 +125,8 @@ CREATE TABLE ops(id INTEGER PRIMARY KEY, batch_id TEXT, seq INTEGER,
   - 定位调整：README 改为“文件瘦身主推”，压缩到指定大小为门面功能；音视频走系统 ffmpeg（`FFMPEG_PATH`/PATH），不捆绑分发
   - 说明：图片 WebP 输出为无损（image crate 无有损 WebP 编码）；ZIP 超目标大小采用分卷而非强行重压
 - [x] v0.4.1：文件瘦身修复与增强——原生拖放（`onDragDropEvent`，窗口任意位置可放）、自动识别文件类型（扩展名 + 魔数，命令 `files_detect`）、图片/音视频混选分组执行、ffprobe `has_audio` 修复、任务记录显示压缩前后大小；新增检测/音视频/重命名边界测试
-- [ ] v0.5：空间清理（大文件排行、目录占用、重复文件查找）+ RGL 拖拽布局持久化
+- [x] v0.5：空间清理（大文件排行、目录占用、重复文件查找，只读）+ RGL 拖拽布局持久化（tauri-plugin-store）+ 透明无边框悬浮仪表盘（固定桌面，always-on-bottom）
+  - 实现落点：`core/src/cleanup.rs`；命令 `cleanup_*` / `dashboard_float_*`；前端 `modules/cleanup/CleanupPage.tsx`、`modules/dashboard/{widgets,layoutStore,FloatDashboard}.tsx`
+  - 悬浮窗：`WebviewWindowBuilder` 创建 `dashboard-float`，`decorations(false)` + `transparent(true)` + `shadow(false)` + `skip_taskbar(true)` + `always_on_bottom(true)`；前端 `?float=1` 路由 + 自带 metrics 订阅；透明度为 CSS 不透明度（30–100%）
 - [ ] v0.6+：迷你悬浮窗、温度/GPU 卡片、主题、i18n、自动更新
 - [ ] v0.5+：规则包、重复文件、大文件分析、组件下载器、音视频、i18n、自动更新

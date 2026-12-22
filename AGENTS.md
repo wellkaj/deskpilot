@@ -77,6 +77,15 @@ Rust 工具链位于 `~/.cargo/bin`（rustup stable + MSVC Build Tools + Windows
 - 前端：`src/modules/files/FilesPage.tsx`（原生拖放 `onDragDropEvent`、选择文件、文件类型徽标、压缩面板按检测结果分图片/音视频两组、ZIP 面板、重命名面板 + 预览、任务记录列表）
 - 文件类型识别：`files::detect_file`（扩展名优先，魔数兜底），命令 `files_detect`；图片解码器仅支持 png/jpg/jpeg/webp/bmp（以 `decodable` 字段区分）
 
+## 空间清理与仪表盘（v0.5 已实现）
+
+- `deskpilot-core/src/cleanup.rs`：`scan_disk`（大文件 Top N + 顶层目录占用）、`find_duplicates`（大小分组 → SHA-256）、`reveal_in_dir`；全部只读
+- 命令：`cleanup_scan / cleanup_find_duplicates / cleanup_reveal`
+- 前端：`src/modules/cleanup/CleanupPage.tsx`（侧边栏「空间清理」），大文件/目录占用/重复文件三个页签
+- 仪表盘拖拽布局：`src/modules/dashboard/layoutStore.ts`（zustand + tauri-plugin-store `dashboard-layout.json`）、`widgets.tsx`（卡片组件，标题栏带 `widget-handle`）、`DashboardPage.tsx`（`GridLayout` + `useContainerWidth`，RGL v3）
+- 悬浮仪表盘：`FloatDashboard.tsx`（`index.html?float=1`），命令 `dashboard_float_open/close/set_pinned`；窗口 `dashboard-float` 透明、无边框、`always_on_bottom`、跳过任务栏、不写入 window-state；capabilities 已包含 `dashboard-float` 与 `store:default`
+- 注意：`tauri.conf.json` 主窗口不需要透明；悬浮窗在 Rust 端用 `WebviewWindowBuilder` 创建
+
 ## 当前进度（2026-12-22）
 
 - [x] 仓库初始化：MIT LICENSE、.gitignore、Tauri 2 + React 19 + Tailwind v4 脚手架、Rust workspace
@@ -85,7 +94,8 @@ Rust 工具链位于 `~/.cargo/bin`（rustup stable + MSVC Build Tools + Windows
 - [x] 前端：仪表盘（CPU/内存/网络曲线 + 磁盘/系统信息/时钟卡片）、进程管理页（虚拟列表、搜索、排序、分组、安全结束确认框、CSV 导出）、设置页（采样间隔/自启/通知测试）、占位页
 - [x] 桌面整理 v0.3：扫描分类、规则引擎（JSON + 可视化编辑）、dry-run、journal/隔离区/撤销、规则导入导出（28 个 core 测试通过）
 - [x] 文件瘦身 v0.4：压缩到指定大小（图片质量/分辨率二分、视频 ABR）、音视频格式转换、ZIP 压缩/解压/分卷、批量重命名（可撤销）
-- [ ] 仪表盘拖拽布局（react-grid-layout v3 API：`useContainerWidth` + `GridLayout`，见 docs/PLAN.md）
+- [x] 仪表盘拖拽布局（react-grid-layout v3）+ 透明无边框悬浮仪表盘（固定桌面）
+- [x] 空间清理（大文件排行、目录占用、重复文件查找）
 - [ ] 迷你悬浮窗、多 profile、主题、i18n
 - [ ] GitHub Actions CI、自动更新（updater + 签名）、规则包导入导出
 

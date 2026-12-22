@@ -5,6 +5,7 @@ import { DashboardPage } from "./modules/dashboard/DashboardPage";
 import { ProcessPage } from "./modules/process/ProcessPage";
 import { OrganizerPage } from "./modules/deskorganizer/OrganizerPage";
 import { FilesPage } from "./modules/files/FilesPage";
+import { CleanupPage } from "./modules/cleanup/CleanupPage";
 import { SettingsPage } from "./modules/settings/SettingsPage";
 import { commands } from "./lib/ipc";
 import { startMetricsListener, stopMetricsListener, useApp } from "./stores/app";
@@ -52,6 +53,7 @@ export default function App() {
         {page === "process" && <ProcessPage />}
         {page === "organizer" && <OrganizerPage />}
         {page === "files" && <FilesPage />}
+        {page === "cleanup" && <CleanupPage />}
         {page === "settings" && <SettingsPage />}
       </main>
       <Toaster />

@@ -10,7 +10,7 @@ import {
 /** Number of points kept for each live chart. At 1s sampling that's 5 minutes. */
 export const HISTORY_LEN = 300;
 
-export type Page = "dashboard" | "process" | "organizer" | "files" | "settings";
+export type Page = "dashboard" | "process" | "organizer" | "files" | "cleanup" | "settings";
 
 export type Toast = {
   id: number;

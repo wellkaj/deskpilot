@@ -418,3 +418,76 @@ export type DetectedFile = {
 
 export const filesDetect = (paths: string[]) =>
   invoke<DetectedFile[]>("files_detect", { paths });
+
+// ---------------------------------------------------------------------------
+// Disk cleanup (v0.5)
+// ---------------------------------------------------------------------------
+
+export type LargeFile = {
+  path: string;
+  name: string;
+  ext: string;
+  size: number;
+  modified: number;
+  category: string;
+};
+
+export type DirEntry = {
+  path: string;
+  name: string;
+  size: number;
+  files: number;
+  is_file: boolean;
+  modified: number;
+};
+
+export type ScanReport = {
+  root: string;
+  scanned_files: number;
+  scanned_bytes: number;
+  elapsed_ms: number;
+  large_files: LargeFile[];
+  top_dirs: DirEntry[];
+  truncated: boolean;
+};
+
+export type DuplicateGroup = {
+  hash: string;
+  size: number;
+  keep: string;
+  copies: string[];
+  wasted_bytes: number;
+};
+
+export type DuplicateReport = {
+  root: string;
+  scanned_files: number;
+  groups: DuplicateGroup[];
+  total_wasted: number;
+  elapsed_ms: number;
+};
+
+export const cleanup = {
+  scan: (root: string, largeLimit = 50, dirLimit = 30) =>
+    invoke<ScanReport>("cleanup_scan", { root, largeLimit, dirLimit }),
+  findDuplicates: (root: string) =>
+    invoke<DuplicateReport>("cleanup_find_duplicates", { root }),
+  reveal: (path: string) => invoke<void>("cleanup_reveal", { path }),
+};
+
+// ---------------------------------------------------------------------------
+// Floating dashboard window
+// ---------------------------------------------------------------------------
+
+export const dashboardFloat = {
+  open: (size?: { width: number; height: number; x?: number; y?: number }) =>
+    invoke<void>("dashboard_float_open", {
+      width: size?.width ?? null,
+      height: size?.height ?? null,
+      x: size?.x ?? null,
+      y: size?.y ?? null,
+    }),
+  close: () => invoke<void>("dashboard_float_close"),
+  setPinned: (pinned: boolean) =>
+    invoke<void>("dashboard_float_set_pinned", { pinned }),
+};

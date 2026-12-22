@@ -1,3 +1,4 @@
+use deskpilot_core::cleanup::{self, CleanupError, DuplicateReport, ScanReport};
 use deskpilot_core::collector::{Collector, MetricsSnapshot, SystemInfo};
 use deskpilot_core::files::{
     self, DetectedFile, ImageOptions, ImageResult, RenameOptions, RenamePreview, RenameResult,
@@ -478,6 +479,101 @@ async fn files_rename_execute(
     .map_err(|e| e.to_string())?
 }
 
+// ---------------------------------------------------------------------------
+// Disk cleanup commands
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+async fn cleanup_scan(
+    root: String,
+    large_limit: Option<usize>,
+    dir_limit: Option<usize>,
+) -> Result<ScanReport, String> {
+    let root = PathBuf::from(root);
+    let large = large_limit.unwrap_or(50).clamp(1, 500);
+    let dirs = dir_limit.unwrap_or(30).clamp(1, 200);
+    tauri::async_runtime::spawn_blocking(move || cleanup::scan_disk(&root, large, dirs))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e: CleanupError| e.to_string())
+}
+
+#[tauri::command]
+async fn cleanup_find_duplicates(root: String) -> Result<DuplicateReport, String> {
+    let root = PathBuf::from(root);
+    tauri::async_runtime::spawn_blocking(move || cleanup::find_duplicates(&root))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e: CleanupError| e.to_string())
+}
+
+#[tauri::command]
+fn cleanup_reveal(path: String) -> Result<(), String> {
+    cleanup::reveal_in_dir(Path::new(&path)).map_err(|e| e.to_string())
+}
+
+// ---------------------------------------------------------------------------
+// Floating (transparent, borderless, desktop-pinned) dashboard window
+// ---------------------------------------------------------------------------
+
+const FLOAT_LABEL: &str = "dashboard-float";
+
+#[tauri::command]
+async fn dashboard_float_open(
+    width: Option<f64>,
+    height: Option<f64>,
+    x: Option<f64>,
+    y: Option<f64>,
+    app: AppHandle,
+) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window(FLOAT_LABEL) {
+        let _ = win.show();
+        let _ = win.set_focus();
+        return Ok(());
+    }
+    let w = width.unwrap_or(620.0).clamp(360.0, 2400.0);
+    let h = height.unwrap_or(420.0).clamp(240.0, 1800.0);
+    let mut builder = tauri::WebviewWindowBuilder::new(
+        &app,
+        FLOAT_LABEL,
+        tauri::WebviewUrl::App("index.html?float=1".into()),
+    )
+    .title("DeskPilot 悬浮仪表盘")
+    .inner_size(w, h)
+    .min_inner_size(360.0, 240.0)
+    .decorations(false)
+    .transparent(true)
+    .shadow(false)
+    .no_redirection_bitmap(true)
+    .skip_taskbar(true)
+    .always_on_bottom(true)
+    .resizable(true)
+    .visible(false);
+    if let (Some(px), Some(py)) = (x, y) {
+        builder = builder.position(px, py);
+    }
+    let win = builder.build().map_err(|e| e.to_string())?;
+    let _ = win.show();
+    Ok(())
+}
+
+#[tauri::command]
+fn dashboard_float_close(app: AppHandle) {
+    if let Some(win) = app.get_webview_window(FLOAT_LABEL) {
+        let _ = win.close();
+    }
+}
+
+#[tauri::command]
+fn dashboard_float_set_pinned(pinned: bool, app: AppHandle) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window(FLOAT_LABEL) {
+        win.set_always_on_bottom(pinned)
+            .map_err(|e| e.to_string())?;
+        win.set_always_on_top(false).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 fn show_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.show();
@@ -542,7 +638,13 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .skip_initial_state(FLOAT_LABEL)
+                .with_denylist(&[FLOAT_LABEL])
+                .build(),
+        )
+        .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
@@ -643,6 +745,12 @@ pub fn run() {
             files_zip_extract,
             files_rename_preview,
             files_rename_execute,
+            cleanup_scan,
+            cleanup_find_duplicates,
+            cleanup_reveal,
+            dashboard_float_open,
+            dashboard_float_close,
+            dashboard_float_set_pinned,
         ])
         .run(tauri::generate_context!())
         .expect("error while running DeskPilot");

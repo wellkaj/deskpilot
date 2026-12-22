@@ -1,4 +1,4 @@
-import { Gauge, ListTree, FolderSync, FileCog, Settings, Minimize2 } from "lucide-react";
+import { Gauge, ListTree, FolderSync, FileCog, Settings, Minimize2, HardDrive } from "lucide-react";
 import { useApp, type Page } from "../stores/app";
 import { commands } from "../lib/ipc";
 
@@ -7,6 +7,7 @@ const NAV: { id: Page; label: string; icon: typeof Gauge; hint: string }[] = [
   { id: "process", label: "进程管理", icon: ListTree, hint: "进程列表与结束" },
   { id: "organizer", label: "桌面整理", icon: FolderSync, hint: "规则整理桌面" },
   { id: "files", label: "文件工具", icon: FileCog, hint: "转换与压缩" },
+  { id: "cleanup", label: "空间清理", icon: HardDrive, hint: "大文件与重复文件" },
   { id: "settings", label: "设置", icon: Settings, hint: "偏好" },
 ];
 
@@ -58,7 +59,7 @@ export function Sidebar() {
           隐藏到托盘
         </button>
         <div className="px-3 pt-1 text-[10px] text-muted/70">
-          v{import.meta.env.VITE_APP_VERSION ?? "0.4.2"} · 本地运行
+          v{import.meta.env.VITE_APP_VERSION ?? "0.5.0"} · 本地运行
         </div>
       </div>
     </aside>
