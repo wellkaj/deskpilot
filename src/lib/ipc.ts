@@ -406,3 +406,15 @@ export function onFilesProgress(
 ): Promise<UnlistenFn> {
   return listen("files:progress", (e) => cb(e.payload as never));
 }
+
+export type DetectedFile = {
+  path: string;
+  name: string;
+  ext: string;
+  kind: "image" | "video" | "audio" | "zip" | "other" | "missing";
+  size: number;
+  decodable: boolean;
+};
+
+export const filesDetect = (paths: string[]) =>
+  invoke<DetectedFile[]>("files_detect", { paths });

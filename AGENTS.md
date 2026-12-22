@@ -74,7 +74,8 @@ Rust 工具链位于 `~/.cargo/bin`（rustup stable + MSVC Build Tools + Windows
 - `rename.rs`：模板 / 正则批量重命名，preview 不动文件，execute 写入共享 organizer journal（可在「桌面整理 → 历史记录」撤销）
 - `mod.rs`：音视频处理（调用系统 `ffmpeg`/`ffprobe`，`FFMPEG_PATH` 或 PATH 查找，Windows 加 `CREATE_NO_WINDOW`；MP4/WebM/MP3/GIF；有目标大小时 ABR 计算码率并验证、超限重试）
 - 命令：`files_check_media / files_process_images / files_process_videos / files_zip_compress / files_zip_extract / files_rename_preview / files_rename_execute`，进度事件 `files:progress`
-- 前端：`src/modules/files/FilesPage.tsx`（拖拽/选择文件、压缩面板、ZIP 面板、重命名面板 + 合法预览、任务记录列表）
+- 前端：`src/modules/files/FilesPage.tsx`（原生拖放 `onDragDropEvent`、选择文件、文件类型徽标、压缩面板按检测结果分图片/音视频两组、ZIP 面板、重命名面板 + 预览、任务记录列表）
+- 文件类型识别：`files::detect_file`（扩展名优先，魔数兜底），命令 `files_detect`；图片解码器仅支持 png/jpg/jpeg/webp/bmp（以 `decodable` 字段区分）
 
 ## 当前进度（2026-12-22）
 

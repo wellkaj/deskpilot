@@ -41,6 +41,142 @@ pub enum FileToolError {
 }
 
 // ---------------------------------------------------------------------------
+// File kind detection (extension first, magic bytes as fallback)
+// ---------------------------------------------------------------------------
+
+/// Broad media categories used by the UI to route files to the right tool.
+pub const IMAGE_EXTS: &[&str] = &[
+    "png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff", "tga", "ico", "avif", "heic",
+];
+pub const VIDEO_EXTS: &[&str] = &[
+    "mp4", "mov", "avi", "mkv", "wmv", "flv", "webm", "m4v", "mpg", "mpeg", "3gp", "ts", "mts",
+    "m2ts",
+];
+pub const AUDIO_EXTS: &[&str] = &[
+    "mp3", "wav", "flac", "aac", "ogg", "m4a", "wma", "opus", "aiff", "alac", "amr", "mid",
+];
+/// Extensions the image decoder in `image.rs` can actually handle.
+pub const IMAGE_DECODABLE_EXTS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp"];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DetectedFile {
+    pub path: String,
+    pub name: String,
+    pub ext: String,
+    /// `image` | `video` | `audio` | `zip` | `other` | `missing`
+    pub kind: String,
+    pub size: u64,
+    /// True when the ext is recognised by the lossless decoder (png/jpg/webp/bmp).
+    pub decodable: bool,
+}
+
+/// Classify one path. Missing paths report `kind = "missing"`; directories
+/// are not classified (returns `None`).
+pub fn detect_file(path: &Path) -> Option<DetectedFile> {
+    let meta = match std::fs::metadata(path) {
+        Ok(m) => m,
+        Err(_) => {
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.to_string_lossy().into_owned());
+            return Some(DetectedFile {
+                path: path.to_string_lossy().into_owned(),
+                name,
+                ext: path
+                    .extension()
+                    .map(|e| e.to_string_lossy().to_ascii_lowercase())
+                    .unwrap_or_default(),
+                kind: "missing".into(),
+                size: 0,
+                decodable: false,
+            });
+        }
+    };
+    if meta.is_dir() {
+        return None;
+    }
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.to_string_lossy().into_owned());
+
+    let magic = sniff_kind(path);
+    let kind = if IMAGE_EXTS.contains(&ext.as_str()) {
+        "image".to_string()
+    } else if VIDEO_EXTS.contains(&ext.as_str()) {
+        "video".to_string()
+    } else if AUDIO_EXTS.contains(&ext.as_str()) {
+        "audio".to_string()
+    } else if ext == "zip" {
+        "zip".to_string()
+    } else {
+        magic.unwrap_or("other").to_string()
+    };
+
+    let decodable = IMAGE_DECODABLE_EXTS.contains(&ext.as_str());
+    Some(DetectedFile {
+        path: path.to_string_lossy().into_owned(),
+        name,
+        ext,
+        kind,
+        size: meta.len(),
+        decodable,
+    })
+}
+
+/// Magic-byte sniffing for files with a missing or unrecognised extension.
+fn sniff_kind(path: &Path) -> Option<&'static str> {
+    use std::io::Read;
+    let mut head = [0u8; 16];
+    let mut f = std::fs::File::open(path).ok()?;
+    let n = f.read(&mut head).ok()?;
+    let h = &head[..n];
+    if h.len() >= 8 && &h[..8] == b"\x89PNG\r\n\x1a\n" {
+        return Some("image");
+    }
+    if h.len() >= 3 && h[0] == 0xFF && h[1] == 0xD8 && h[2] == 0xFF {
+        return Some("image");
+    }
+    if h.len() >= 12 && &h[..4] == b"RIFF" && &h[8..12] == b"WEBP" {
+        return Some("image");
+    }
+    if h.len() >= 2 && &h[..2] == b"BM" {
+        return Some("image");
+    }
+    if h.len() >= 4 && (&h[..4] == b"GIF8") {
+        return Some("image");
+    }
+    if h.len() >= 12 && &h[4..8] == b"ftyp" {
+        let brand = &h[8..12];
+        if brand == b"M4A " || brand == b"M4B " {
+            return Some("audio");
+        }
+        return Some("video");
+    }
+    if h.len() >= 4 && &h[..4] == b"PK\x03\x04" {
+        return Some("zip");
+    }
+    if h.len() >= 4 && &h[..4] == b"RIFF" {
+        return Some("video");
+    }
+    if h.len() >= 3 && &h[..3] == b"ID3" {
+        return Some("audio");
+    }
+    if h.len() >= 4 && &h[..4] == b"OggS" {
+        return Some("audio");
+    }
+    if h.len() >= 4 && &h[..4] == b"fLaC" {
+        return Some("audio");
+    }
+    None
+}
+
+// ---------------------------------------------------------------------------
 // Video processing via the system ffmpeg (best-effort, runtime resolved)
 // ---------------------------------------------------------------------------
 
@@ -147,14 +283,10 @@ pub fn probe_media(path: &Path) -> Result<VideoInfo, FileToolError> {
         .args([
             "-v",
             "error",
-            "-select_streams",
-            "v:0",
             "-show_entries",
-            "stream=width,height",
+            "stream=width,height,codec_type",
             "-show_entries",
             "format=duration",
-            "-show_entries",
-            "stream=codec_type",
             "-of",
             "json",
         ])
@@ -412,4 +544,86 @@ pub fn process_video(src: &Path, opts: &VideoOptions) -> Result<VideoResult, Fil
         target_bytes: target,
         note,
     })
+}
+
+#[cfg(test)]
+mod detect_tests {
+    use super::*;
+
+    fn tmp() -> PathBuf {
+        let d = std::env::temp_dir().join(format!("deskpilot-detect-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn detects_by_extension() {
+        let dir = tmp();
+        let img = dir.join("photo.JPG");
+        std::fs::write(&img, b"x").unwrap();
+        let d = detect_file(&img).unwrap();
+        assert_eq!(d.kind, "image");
+        assert_eq!(d.ext, "jpg");
+        assert!(d.decodable);
+
+        let vid = dir.join("clip.mkv");
+        std::fs::write(&vid, b"x").unwrap();
+        let d = detect_file(&vid).unwrap();
+        assert_eq!(d.kind, "video");
+        assert!(!d.decodable);
+
+        let aud = dir.join("song.flac");
+        std::fs::write(&aud, b"x").unwrap();
+        assert_eq!(detect_file(&aud).unwrap().kind, "audio");
+
+        let zip = dir.join("pack.zip");
+        std::fs::write(&zip, b"x").unwrap();
+        assert_eq!(detect_file(&zip).unwrap().kind, "zip");
+
+        let other = dir.join("readme.xyz");
+        std::fs::write(&other, b"hello").unwrap();
+        assert_eq!(detect_file(&other).unwrap().kind, "other");
+
+        // Directory -> None
+        assert!(detect_file(&dir).is_none());
+
+        // Missing path
+        let missing = dir.join("nope.png");
+        let d = detect_file(&missing).unwrap();
+        assert_eq!(d.kind, "missing");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn detects_by_magic_bytes_without_extension() {
+        let dir = tmp();
+        let png = dir.join("noext1");
+        std::fs::write(&png, [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]).unwrap();
+        let d = detect_file(&png).unwrap();
+        assert_eq!(d.kind, "image");
+        assert!(
+            !d.decodable,
+            "no extension => not routed to lossless decoder"
+        );
+
+        let jpg = dir.join("noext2");
+        std::fs::write(&jpg, [0xFF, 0xD8, 0xFF, 0xE0, 0, 0]).unwrap();
+        assert_eq!(detect_file(&jpg).unwrap().kind, "image");
+
+        let zip = dir.join("noext3");
+        std::fs::write(&zip, [b'P', b'K', 0x03, 0x04, 1, 2, 3]).unwrap();
+        assert_eq!(detect_file(&zip).unwrap().kind, "zip");
+
+        let mp4 = dir.join("noext4");
+        std::fs::write(
+            &mp4,
+            [
+                0, 0, 0, 0x20, b'f', b't', b'y', b'p', b'i', b's', b'o', b'm', 0,
+            ],
+        )
+        .unwrap();
+        assert_eq!(detect_file(&mp4).unwrap().kind, "video");
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

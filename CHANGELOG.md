@@ -4,6 +4,19 @@
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-22
+
+### Fixed
+- **拖拽文件到窗口**：改用 Tauri 原生拖放事件（`getCurrentWebview().onDragDropEvent`），从文件管理器拖入即可添加，窗口任意位置可放，带全屏拖放提示层；HTML5 drop 事件在 WebView 内拿不到真实路径已弃用
+- **自动识别文件类型**：后端 `files_detect` 按扩展名分类（图片/视频/音频/ZIP/其他），扩展名缺失或未知时读取文件头魔数兜底；`png/jpg/jpeg/webp/bmp` 才路由到图片解码器，gif/tiff/heic/avif 会提示暂不支持而不是硬解码失败
+- 修复 ffprobe 探测音频流时被 `-select_streams v:0` 过滤导致 `has_audio` 恒为 false 的问题（影响视频压缩时是否保留音轨的判断）
+- 压缩面板同时支持有图片和音视频混选：各分组独立计数、独立执行，未知类型文件明确列出并忽略
+- 任务记录现在显示 `原大小 → 新大小` 与压缩备注
+
+### Added
+- `files/mod.rs`：`detect_file` / `DetectedFile` + 魔数嗅探（PNG/JPEG/WebP/BMP/GIF/MP4/M4A/ZIP/RIFF/ID3/OGG/FLAC）
+- 测试：新增文件类型检测测试、音视频流程测试（有本机 ffmpeg 时真实生成视频并验证压缩/提音频/GIF；无 ffmpeg 自动跳过）
+
 ## [0.4.0] - 2026-12-22
 
 ### Added

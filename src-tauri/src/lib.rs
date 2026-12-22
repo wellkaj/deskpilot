@@ -1,7 +1,7 @@
 use deskpilot_core::collector::{Collector, MetricsSnapshot, SystemInfo};
 use deskpilot_core::files::{
-    self, ImageOptions, ImageResult, RenameOptions, RenamePreview, RenameResult, VideoOptions,
-    VideoResult, ZipCompressOptions, ZipExtractResult, ZipResult,
+    self, DetectedFile, ImageOptions, ImageResult, RenameOptions, RenamePreview, RenameResult,
+    VideoOptions, VideoResult, ZipCompressOptions, ZipExtractResult, ZipResult,
 };
 use deskpilot_core::organizer::{
     self, BatchResult, BatchSummary, CATEGORIES, CategoryDef, Journal, OrganizerPlan, Rule,
@@ -320,6 +320,14 @@ enum FileJobOutcome<T> {
 }
 
 #[tauri::command]
+fn files_detect(paths: Vec<String>) -> Vec<DetectedFile> {
+    paths
+        .iter()
+        .filter_map(|p| files::detect_file(Path::new(p)))
+        .collect()
+}
+
+#[tauri::command]
 async fn files_check_media() -> Result<Option<String>, String> {
     Ok(files::find_ffmpeg().map(|p| p.to_string_lossy().into_owned()))
 }
@@ -627,6 +635,7 @@ pub fn run() {
             organizer_undo,
             organizer_export_rules,
             organizer_import_rules,
+            files_detect,
             files_check_media,
             files_process_images,
             files_process_videos,

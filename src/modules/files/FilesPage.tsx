@@ -7,6 +7,7 @@ import {
   Film,
   FolderOpen,
   Hammer,
+  Music,
   Pencil,
   RefreshCw,
   X,
@@ -14,8 +15,10 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useApp } from "../../stores/app";
 import {
+  filesDetect,
   files as api,
   onFilesProgress,
+  type DetectedFile,
   type FileJobOutcome,
   type ImageOptions,
   type ImageOutput,
@@ -37,23 +40,27 @@ type JobItem = {
   error?: string;
 };
 
-const IMAGE_EXTS = ["png", "jpg", "jpeg", "webp", "bmp"];
-const MEDIA_EXTS = ["mp4", "mov", "avi", "mkv", "wmv", "flv", "webm", "m4v", "mp3", "wav", "flac", "aac", "ogg", "m4a"];
-
-function extOf(p: string) {
-  return (p.split(".").pop() ?? "").toLowerCase();
-}
 function baseName(p: string) {
   return p.split(/[\\/]/).pop() ?? p;
 }
+
+const KIND_LABEL: Record<string, string> = {
+  image: "图片",
+  video: "视频",
+  audio: "音频",
+  zip: "ZIP",
+  other: "其他",
+};
 
 export function FilesPage() {
   const pushToast = useApp((s) => s.pushToast);
   const [tool, setTool] = useState<Tool>("compress");
   const [paths, setPaths] = useState<string[]>([]);
+  const [detected, setDetected] = useState<Record<string, DetectedFile>>({});
   const [jobs, setJobs] = useState<JobItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [ffmpeg, setFfmpeg] = useState<string | null | undefined>(undefined);
+  const [dropOver, setDropOver] = useState(false);
 
   useEffect(() => {
     void api
@@ -61,6 +68,59 @@ export function FilesPage() {
       .then(setFfmpeg)
       .catch(() => setFfmpeg(null));
   }, []);
+
+  const addPaths = useCallback((list: string[]) => {
+    if (!list.length) return;
+    setPaths((prev) => [...new Set([...prev, ...list])]);
+  }, []);
+
+  // Native drag & drop: Tauri delivers real filesystem paths (HTML5 drop
+  // events do not expose paths inside the webview).
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    let disposed = false;
+    import("@tauri-apps/api/webview")
+      .then(({ getCurrentWebview }) =>
+        getCurrentWebview().onDragDropEvent((event) => {
+          const t = event.payload.type;
+          if (t === "over" || t === "enter") {
+            setDropOver(true);
+          } else if (t === "leave") {
+            setDropOver(false);
+          } else if (t === "drop") {
+            setDropOver(false);
+            addPaths(event.payload.paths);
+          }
+        }),
+      )
+      .then((u) => {
+        if (disposed) u();
+        else unlisten = u;
+      });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [addPaths]);
+
+  // Detect file kinds whenever the selection changes.
+  useEffect(() => {
+    if (!paths.length) {
+      setDetected({});
+      return;
+    }
+    let cancelled = false;
+    void filesDetect(paths)
+      .then((list) => {
+        if (!cancelled) {
+          setDetected(Object.fromEntries(list.map((d) => [d.path, d])));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [paths]);
 
   // Progress events from the backend.
   useEffect(() => {
@@ -87,16 +147,19 @@ export function FilesPage() {
       const sel = await open({ multiple: true });
       if (!sel) return;
       const list = Array.isArray(sel) ? sel : [sel];
-      setPaths((prev) => [...new Set([...prev, ...list])]);
+      addPaths(list);
     } catch (e) {
       pushToast("error", `选择文件失败: ${errText(e)}`);
     }
   }
 
-  function addPaths(list: string[]) {
-    if (!list.length) return;
-    setPaths((prev) => [...new Set([...prev, ...list])]);
-  }
+  type JobResultShape = {
+    src: string;
+    dst?: string;
+    src_bytes?: number;
+    dst_bytes?: number;
+    note?: string | null;
+  };
 
   const runJob = useCallback(
     (
@@ -106,8 +169,9 @@ export function FilesPage() {
       doneText: (ok: number, fail: number) => string,
     ) => {
       setBusy(true);
-      const placeholders: JobItem[] = srcList.map((src) => ({
-        id: `${src}-${Date.now()}`,
+      const stamp = Date.now();
+      const placeholders: JobItem[] = srcList.map((src, i) => ({
+        id: `${stamp}-${i}-${src}`,
         kind,
         src,
         status: "running",
@@ -117,29 +181,33 @@ export function FilesPage() {
         .then((outcomes) => {
           let ok = 0;
           let fail = 0;
-          const bySrc = new Map<string, FileJobOutcome<{ src: string; dst?: string; note?: string | null }>>();
-          const typed = outcomes as FileJobOutcome<{ src: string; dst?: string; note?: string | null }>[];
+          const typed = outcomes as FileJobOutcome<JobResultShape>[];
+          const bySrc = new Map<string, FileJobOutcome<JobResultShape>>();
           for (const o of typed) {
             bySrc.set(o.status === "done" ? o.result.src : o.src, o);
           }
-          setJobs((prev) =>
-            prev.map((j) => {
-              if (!placeholders.some((p) => p.id === j.id)) return j;
-              const o = bySrc.get(j.src);
-              if (!o) return j;
-              if (o.status === "done") {
-                ok++;
-                const r = o.result;
-                return {
-                  ...j,
-                  status: "done" as const,
-                  detail: r.note ?? undefined,
-                  error: undefined,
-                };
-              }
+          const update = new Map<string, Partial<JobItem>>();
+          for (const j of placeholders) {
+            const o = bySrc.get(j.src);
+            if (!o) continue;
+            if (o.status === "done") {
+              ok++;
+              const r = o.result;
+              const saved =
+                r.src_bytes && r.dst_bytes
+                  ? `${fmtBytes(r.src_bytes)} → ${fmtBytes(r.dst_bytes)}`
+                  : undefined;
+              update.set(j.id, {
+                status: "done",
+                detail: [saved, r.note].filter(Boolean).join(" · ") || undefined,
+              });
+            } else {
               fail++;
-              return { ...j, status: "failed" as const, error: (o as { error: string }).error };
-            }),
+              update.set(j.id, { status: "failed", error: o.error });
+            }
+          }
+          setJobs((prev) =>
+            prev.map((j) => (update.has(j.id) ? { ...j, ...update.get(j.id) } : j)),
           );
           pushToast(fail ? "error" : "success", doneText(ok, fail));
         })
@@ -159,7 +227,18 @@ export function FilesPage() {
   );
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="relative flex h-full flex-col">
+      {dropOver && (
+        <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-accent/10">
+          <div className="rounded-2xl border-2 border-dashed border-accent bg-panel/95 px-8 py-6 text-center shadow-2xl">
+            <FolderOpen size={28} className="mx-auto mb-2 text-accent" />
+            <div className="text-sm font-medium">松开鼠标，添加文件</div>
+            <div className="mt-1 text-[11px] text-muted">
+              支持图片、音视频、ZIP 压缩包；重复文件自动去重
+            </div>
+          </div>
+        </div>
+      )}
       <div className="border-b border-border px-4 py-3">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2">
@@ -207,17 +286,30 @@ export function FilesPage() {
         <div className="mx-auto max-w-4xl space-y-4 p-4">
           <FileDrop
             paths={paths}
-            onAdd={addPaths}
+            detected={detected}
             onPick={() => void pickFiles()}
             onRemove={(p) => setPaths((prev) => prev.filter((x) => x !== p))}
             onClear={() => setPaths([])}
           />
 
           {tool === "compress" && (
-            <CompressPanel paths={paths} busy={busy} ffmpeg={!!ffmpeg} runJob={runJob} pushToast={pushToast} />
+            <CompressPanel
+              paths={paths}
+              detected={detected}
+              busy={busy}
+              ffmpeg={!!ffmpeg}
+              runJob={runJob}
+              pushToast={pushToast}
+            />
           )}
           {tool === "zip" && (
-            <ZipPanel paths={paths} busy={busy} runJob={runJob} pushToast={pushToast} />
+            <ZipPanel
+              paths={paths}
+              detected={detected}
+              busy={busy}
+              runJob={runJob}
+              pushToast={pushToast}
+            />
           )}
           {tool === "rename" && (
             <RenamePanel paths={paths} busy={busy} pushToast={pushToast} />
@@ -250,11 +342,11 @@ export function FilesPage() {
                       <AlertTriangle size={12} className="text-danger" />
                     )}
                     <span className="w-16 shrink-0 text-[11px] text-muted">{j.kind}</span>
-                    <span className="min-w-0 flex-1 truncate font-mono" title={j.src}>
+                    <span className="min-w-0 max-w-[180px] truncate font-mono" title={j.src}>
                       {baseName(j.src)}
                     </span>
                     <span
-                      className={`max-w-[45%] truncate text-[11px] ${
+                      className={`min-w-0 flex-1 truncate text-[11px] ${
                         j.status === "failed" ? "text-danger" : "text-muted"
                       }`}
                       title={j.error ?? j.detail ?? ""}
@@ -280,44 +372,28 @@ export function FilesPage() {
 
 function FileDrop({
   paths,
-  onAdd,
+  detected,
   onPick,
   onRemove,
   onClear,
 }: {
   paths: string[];
-  onAdd: (list: string[]) => void;
+  detected: Record<string, DetectedFile>;
   onPick: () => void;
   onRemove: (p: string) => void;
   onClear: () => void;
 }) {
-  const [over, setOver] = useState(false);
-
-  async function handleDrop(e: React.DragEvent) {
-    e.preventDefault();
-    setOver(false);
-    const files = Array.from(e.dataTransfer.files ?? []);
-    // In Tauri, dropped File objects expose a native path via the webview.
-    const list = files
-      .map((f) => (f as File & { path?: string }).path)
-      .filter((p): p is string => !!p);
-    if (list.length) {
-      onAdd(list);
+  const counts = useMemo(() => {
+    const c: Record<string, number> = {};
+    for (const p of paths) {
+      const k = detected[p]?.kind ?? "other";
+      c[k] = (c[k] ?? 0) + 1;
     }
-  }
+    return c;
+  }, [paths, detected]);
 
   return (
-    <section
-      onDragOver={(e) => {
-        e.preventDefault();
-        setOver(true);
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => void handleDrop(e)}
-      className={`rounded-xl border-2 border-dashed p-4 transition-colors ${
-        over ? "border-accent bg-accent/5" : "border-border bg-panel"
-      }`}
-    >
+    <section className="rounded-xl border-2 border-dashed border-border bg-panel p-4">
       <div className="flex flex-wrap items-center gap-3">
         <button
           onClick={onPick}
@@ -326,10 +402,18 @@ function FileDrop({
           <FolderOpen size={13} />
           选择文件
         </button>
-        <span className="text-xs text-muted">或把文件拖到这里</span>
+        <span className="text-xs text-muted">或把文件拖到窗口任意位置</span>
         {paths.length > 0 && (
           <>
-            <span className="ml-auto text-xs text-muted">已选 {paths.length} 个</span>
+            <span className="ml-auto flex flex-wrap gap-1 text-[11px] text-muted">
+              {Object.entries(counts).map(([k, n]) =>
+                k === "missing" ? null : (
+                  <span key={k} className="rounded bg-panel-2 px-1.5 py-0.5">
+                    {KIND_LABEL[k] ?? k} {n}
+                  </span>
+                ),
+              )}
+            </span>
             <button
               onClick={onClear}
               className="rounded-lg border border-border px-2 py-1 text-[11px] text-muted hover:text-fg"
@@ -341,21 +425,33 @@ function FileDrop({
       </div>
       {paths.length > 0 && (
         <div className="mt-3 flex max-h-36 flex-wrap gap-1.5 overflow-auto">
-          {paths.map((p) => (
-            <span
-              key={p}
-              className="flex items-center gap-1 rounded-md border border-border bg-panel-2 px-2 py-1 text-[11px]"
-              title={p}
-            >
-              <span className="max-w-[200px] truncate font-mono">{baseName(p)}</span>
-              <button
-                onClick={() => onRemove(p)}
-                className="text-muted hover:text-danger"
+          {paths.map((p) => {
+            const d = detected[p];
+            return (
+              <span
+                key={p}
+                className="flex items-center gap-1 rounded-md border border-border bg-panel-2 px-2 py-1 text-[11px]"
+                title={p}
               >
-                <X size={10} />
-              </button>
-            </span>
-          ))}
+                {d?.kind === "image" && <FileImage size={10} className="text-accent" />}
+                {d?.kind === "video" && <Film size={10} className="text-accent" />}
+                {d?.kind === "audio" && <Music size={10} className="text-accent" />}
+                {d?.kind === "zip" && <FileArchive size={10} className="text-accent" />}
+                <span className="max-w-[200px] truncate font-mono">{baseName(p)}</span>
+                {d && d.kind !== "other" && (
+                  <span className="text-[10px] text-muted">
+                    {d.kind === "missing" ? "不存在" : (KIND_LABEL[d.kind] ?? d.kind)}
+                  </span>
+                )}
+                <button
+                  onClick={() => onRemove(p)}
+                  className="text-muted hover:text-danger"
+                >
+                  <X size={10} />
+                </button>
+              </span>
+            );
+          })}
         </div>
       )}
     </section>
@@ -366,22 +462,26 @@ function FileDrop({
 // Compress to target size (images + video/audio)
 // ---------------------------------------------------------------------------
 
+type RunJob = (
+  kind: string,
+  srcList: string[],
+  run: () => Promise<FileJobOutcome<unknown>[]>,
+  doneText: (ok: number, fail: number) => string,
+) => void;
+
 function CompressPanel({
   paths,
+  detected,
   busy,
   ffmpeg,
   runJob,
   pushToast,
 }: {
   paths: string[];
+  detected: Record<string, DetectedFile>;
   busy: boolean;
   ffmpeg: boolean;
-  runJob: (
-    kind: string,
-    srcList: string[],
-    run: () => Promise<FileJobOutcome<unknown>[]>,
-    doneText: (ok: number, fail: number) => string,
-  ) => void;
+  runJob: RunJob;
   pushToast: (kind: "info" | "success" | "error", text: string) => void;
 }) {
   const [target, setTarget] = useState("200");
@@ -393,16 +493,37 @@ function CompressPanel({
   const [videoFormat, setVideoFormat] = useState("mp4");
   const [outDir, setOutDir] = useState<string | null>(null);
 
-  const { images, videos } = useMemo(() => {
+  const groups = useMemo(() => {
     const images: string[] = [];
+    const otherImages: string[] = [];
     const videos: string[] = [];
+    const audios: string[] = [];
+    const others: string[] = [];
+    const missing: string[] = [];
     for (const p of paths) {
-      const e = extOf(p);
-      if (IMAGE_EXTS.includes(e)) images.push(p);
-      else if (MEDIA_EXTS.includes(e)) videos.push(p);
+      const d = detected[p];
+      if (!d) continue;
+      switch (d.kind) {
+        case "image":
+          (d.decodable ? images : otherImages).push(p);
+          break;
+        case "video":
+          videos.push(p);
+          break;
+        case "audio":
+          audios.push(p);
+          break;
+        case "zip":
+          break;
+        case "missing":
+          missing.push(p);
+          break;
+        default:
+          others.push(p);
+      }
     }
-    return { images, videos };
-  }, [paths]);
+    return { images, otherImages, videos, audios, others, missing };
+  }, [paths, detected]);
 
   async function pickOutDir() {
     const { open } = await import("@tauri-apps/plugin-dialog");
@@ -413,8 +534,8 @@ function CompressPanel({
   const targetBytes = target.trim() ? `${target.trim()}${unit}` : null;
 
   function runImages() {
-    if (!images.length) {
-      pushToast("info", "请先选择图片文件（png/jpg/jpeg/webp/bmp）");
+    if (!groups.images.length) {
+      pushToast("info", "请先选择可处理的图片（png / jpg / jpeg / webp / bmp）");
       return;
     }
     const options: ImageOptions = {
@@ -428,15 +549,16 @@ function CompressPanel({
     };
     runJob(
       "图片",
-      images,
-      () => api.processImages(images, options),
+      groups.images,
+      () => api.processImages(groups.images, options),
       (ok, fail) => `图片处理完成：成功 ${ok}${fail ? `，失败 ${fail}` : ""}`,
     );
   }
 
   function runVideos() {
-    if (!videos.length) {
-      pushToast("info", "请先选择视频/音频文件");
+    const list = [...groups.videos, ...groups.audios];
+    if (!list.length) {
+      pushToast("info", "请先选择视频或音频文件");
       return;
     }
     const options = {
@@ -446,15 +568,15 @@ function CompressPanel({
       output_dir: outDir,
       suffix: suffix.trim() ? suffix.trim() : null,
     };
+    const isAudioOnly = videoFormat === "mp3";
     runJob(
-      videoFormat === "mp3" ? "音频" : "视频",
-      videos,
-      () => api.processVideos(videos, options),
+      isAudioOnly ? "音频" : "音视频",
+      list,
+      () => api.processVideos(list, options),
       (ok, fail) => `音视频处理完成：成功 ${ok}${fail ? `，失败 ${fail}` : ""}`,
     );
   }
 
-  // Live preview: e.g. "≈ 204,800 字节"
   const targetPreview = useMemo(() => {
     if (!target.trim()) return "";
     const n = Number(target);
@@ -462,7 +584,8 @@ function CompressPanel({
     return `≈ ${fmtBytes(n * (unit === "MB" ? 1024 * 1024 : 1024))}`;
   }, [target, unit]);
 
-  const mode: "images" | "media" = images.length > 0 ? "images" : "media";
+  const hasImages = groups.images.length > 0;
+  const hasMedia = groups.videos.length + groups.audios.length > 0;
 
   return (
     <section className="rounded-xl border border-border bg-panel p-4">
@@ -570,35 +693,58 @@ function CompressPanel({
         </div>
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
-        {mode === "images" ? (
-          <>
-            <FileImage size={14} className="text-accent" />
-            <span className="text-xs text-muted">
-              待处理图片 {images.length} 个（未识别的 {paths.length - images.length - videos.length} 个）
+      <div className="mt-4 space-y-2 border-t border-border/60 pt-3 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <FileImage size={14} className="text-accent" />
+          <span className="text-muted">
+            图片 {groups.images.length} 个
+            {groups.otherImages.length > 0 &&
+              `（另有 ${groups.otherImages.length} 个格式暂不支持：${[
+                ...new Set(groups.otherImages.map((p) => baseName(p).split(".").pop())),
+              ]
+                .join("/")
+                .toUpperCase()}）`}
+          </span>
+          <button
+            disabled={busy || !hasImages}
+            onClick={runImages}
+            className="ml-auto flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 font-medium text-white hover:bg-accent/90 disabled:opacity-40"
+          >
+            <Hammer size={13} /> {busy ? "处理中…" : `压缩 ${groups.images.length} 张图片`}
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Film size={14} className="text-accent" />
+          <span className="text-muted">
+            视频 {groups.videos.length} 个 · 音频 {groups.audios.length} 个
+            {ffmpeg ? "" : "（需要 ffmpeg）"}
+          </span>
+          <button
+            disabled={busy || !hasMedia || !ffmpeg}
+            onClick={runVideos}
+            className="ml-auto flex items-center gap-1.5 rounded-lg border border-accent/50 bg-accent/10 px-3 py-1.5 text-accent hover:bg-accent/20 disabled:opacity-40"
+          >
+            <Hammer size={13} /> {busy ? "处理中…" : `压缩 ${groups.videos.length + groups.audios.length} 个音视频`}
+          </button>
+        </div>
+
+        {(groups.others.length > 0 ||
+          groups.missing.length > 0 ||
+          (paths.length > 0 && !detected[paths[0]])) && (
+          <div className="flex items-start gap-1.5 rounded-lg border border-border bg-panel-2/50 px-2.5 py-1.5 text-[11px] text-muted">
+            <AlertTriangle size={12} className="mt-0.5 shrink-0" />
+            <span>
+              {groups.others.length > 0 &&
+                `${groups.others.length} 个文件类型无法识别，已忽略：${groups.others
+                  .slice(0, 3)
+                  .map((p) => baseName(p))
+                  .join("、")}${groups.others.length > 3 ? " 等" : ""}。`}
+              {groups.missing.length > 0 &&
+                `${groups.missing.length} 个路径不存在。`}
+              {paths.length > 0 && !detected[paths[0]] ? "正在识别文件类型…" : ""}
             </span>
-            <button
-              disabled={busy || !images.length}
-              onClick={runImages}
-              className="ml-auto flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent/90 disabled:opacity-40"
-            >
-              <Hammer size={13} /> {busy ? "处理中…" : `压缩 ${images.length} 张图片`}
-            </button>
-          </>
-        ) : (
-          <>
-            <Film size={14} className="text-accent" />
-            <span className="text-xs text-muted">
-              待处理音视频 {videos.length} 个{ffmpeg ? "" : "（需要 ffmpeg）"}
-            </span>
-            <button
-              disabled={busy || !videos.length || !ffmpeg}
-              onClick={runVideos}
-              className="ml-auto flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent/90 disabled:opacity-40"
-            >
-              <Hammer size={13} /> {busy ? "处理中…" : `压缩 ${videos.length} 个音视频`}
-            </button>
-          </>
+          </div>
         )}
       </div>
     </section>
@@ -611,18 +757,15 @@ function CompressPanel({
 
 function ZipPanel({
   paths,
+  detected,
   busy,
   runJob,
   pushToast,
 }: {
   paths: string[];
+  detected: Record<string, DetectedFile>;
   busy: boolean;
-  runJob: (
-    kind: string,
-    srcList: string[],
-    run: () => Promise<FileJobOutcome<unknown>[]>,
-    doneText: (ok: number, fail: number) => string,
-  ) => void;
+  runJob: RunJob;
   pushToast: (kind: "info" | "success" | "error", text: string) => void;
 }) {
   const [level, setLevel] = useState(6);
@@ -630,8 +773,17 @@ function ZipPanel({
   const [unit, setUnit] = useState<"KB" | "MB">("MB");
   const [outDir, setOutDir] = useState<string | null>(null);
 
-  const zips = paths.filter((p) => extOf(p) === "zip");
-  const others = paths.filter((p) => extOf(p) !== "zip");
+  const { zips, others } = useMemo(() => {
+    const zips: string[] = [];
+    const others: string[] = [];
+    for (const p of paths) {
+      const d = detected[p];
+      if (!d) continue;
+      if (d.kind === "zip") zips.push(p);
+      else if (d.kind !== "missing") others.push(p);
+    }
+    return { zips, others };
+  }, [paths, detected]);
 
   async function pickOutDir() {
     const { open } = await import("@tauri-apps/plugin-dialog");
@@ -900,7 +1052,7 @@ function RenamePanel({
               <input
                 value={replacement}
                 onChange={(e) => setReplacement(e.target.value)}
-                placeholder="photo_$1"
+                placeholder="photo_${1}"
                 className="w-full rounded-md border border-border bg-panel-2 px-2 py-1.5 font-mono outline-none focus:border-accent"
               />
             </label>
@@ -916,7 +1068,8 @@ function RenamePanel({
         <code className="mx-1 font-mono">{"{yyyy}"}</code>
         <code className="mx-1 font-mono">{"{MM}"}</code>
         <code className="mx-1 font-mono">{"{dd}"}</code>
-        正则替换使用 <code className="mx-1 font-mono">$1</code> 引用捕获组
+        正则替换使用 <code className="mx-1 font-mono">$1</code> 引用捕获组；若后面紧跟字母/数字/下划线，请写成{" "}
+        <code className="mx-1 font-mono">{"${1}"}</code>（例如 <code className="mx-1 font-mono">{"${2}_${1}"}</code>）
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border/60 pt-3 text-xs">
